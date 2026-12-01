@@ -1,0 +1,57 @@
+[
+  {
+    "name": "Inverted Physical / Process Direction",
+    "description": "Model reverses cause-and-effect in kiln burning or admixture behavior (e.g., low BZ temp + high f-CaO called over-burned; reversed fly ash / AEA direction).",
+    "count": 3,
+    "annotation_ids": [
+      "ann_1796110070919_5am7",
+      "ann_1796110191209_hikq",
+      "ann_1796110202328_vvxi"
+    ]
+  },
+  {
+    "name": "Invented Mechanisms & Missed Core Chemistry",
+    "description": "Model fabricates unverified mechanical/experimental numbers while omitting the core textbook chemistry or process mechanism.",
+    "count": 3,
+    "annotation_ids": [
+      "ann_1796110147694_pg0t",
+      "ann_1796110159419_jaw5",
+      "ann_1796110197874_1g58"
+    ]
+  },
+  {
+    "name": "Fabricated Standard / Threshold Numbers",
+    "description": "Closed-book 7B model invents wrong ASTM C150, BS EN 197-1, or FHWA test thresholds when no excerpt is supplied.",
+    "count": 3,
+    "annotation_ids": [
+      "ann_1796110168990_ftbj",
+      "ann_1796110178713_ti86",
+      "ann_1796110193971_yuh0"
+    ]
+  },
+  {
+    "name": "Hallucinated Bogue Math & False Lab-QC Flagging",
+    "description": "Closed-book model invents negative C3S and falsely flags normal OPC records (eliminated when routed through physics.py).",
+    "count": 2,
+    "annotation_ids": [
+      "ann_1796110086782_wyb4",
+      "ann_1796110116392_np4e"
+    ]
+  },
+  {
+    "name": "Multi-Column OCR Table Misread (RAG)",
+    "description": "Even with RAG excerpts, 7B model confuses adjacent columns in OCR-extracted standard tables (e.g., <=5% minor constituents read as CEM I clinker %).",
+    "count": 1,
+    "annotation_ids": [
+      "ann_1796110099129_9a9x"
+    ]
+  },
+  {
+    "name": "Partial Tool-Extraction Drift",
+    "description": "Minor parameter mismatch in JSON extraction (e.g., cement vs clinker SO3 basis) causing 1 of 8 physics fields to miss tolerance.",
+    "count": 1,
+    "annotation_ids": [
+      "ann_1796110132896_rdxt"
+    ]
+  }
+]

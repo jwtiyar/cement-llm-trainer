@@ -1,0 +1,106 @@
+[
+  {
+    "id": "ann_1796110070919_5am7",
+    "sample_id": "spot__v5_cement_7b__free_lime_diag",
+    "field": "response",
+    "quote": "lower burning zone temperature indicates that the kiln is experiencing an over-burned condition",
+    "note": "Physical inversion: lower burning zone temp + jumping f-CaO (1.1% -> 2.9%) is under-burning, not over-burning.",
+    "created_at": "2026-12-01T07:27:50.920Z"
+  },
+  {
+    "id": "ann_1796110086782_wyb4",
+    "sample_id": "spot__v5_cement_7b__qc_anom_1",
+    "field": "response",
+    "quote": "Physically impossible oxide balance yields negative Bogue phase(s): C3S (-10.62%).",
+    "note": "False negative C3S (-10.62%) and false FLAGGED verdict on a normal OPC sample (true C3S is +65.6% via physics.py).",
+    "created_at": "2026-12-01T07:28:06.782Z"
+  },
+  {
+    "id": "ann_1796110099129_9a9x",
+    "sample_id": "router__v5__en_197_1_limits",
+    "field": "response",
+    "quote": "- **CEM I:** `>= 5.0%` clinker.",
+    "note": "Even with RAG excerpts, misread the <=5% minor-constituents column as CEM I clinker % (actual 95-100%) and misread CEM II/B as 20-34%.",
+    "created_at": "2026-12-01T07:28:19.129Z"
+  },
+  {
+    "id": "ann_1796110116392_np4e",
+    "sample_id": "spot__v4_cement_7b__qc_anom_1",
+    "field": "response",
+    "quote": "`C3S`: -12.08%",
+    "note": "Hallucinated negative C3S (-12.08%) and self-contradictory MgO warning (2.20% flagged outside 0.0-6.0%).",
+    "created_at": "2026-12-01T07:28:36.392Z"
+  },
+  {
+    "id": "ann_1796110132896_rdxt",
+    "sample_id": "s3__v4_cement_7b__eval_chem_0000",
+    "field": "response",
+    "quote": "\"cement\": true",
+    "note": "7/8 physics fields passed; 1 field missed tolerance due to clinker/cement basis or minor extraction mismatch.",
+    "created_at": "2026-12-01T07:28:52.896Z"
+  },
+  {
+    "id": "ann_1796110147694_pg0t",
+    "sample_id": "s1__v3_cement_4b__kb_cement data book-1-duda - Complete__0262_01",
+    "field": "response",
+    "quote": "each disc having several blades that rotate at different speeds",
+    "note": "Invents unverified mechanical details and misses the core FLS advantage (100% pile cross-section contact).",
+    "created_at": "2026-12-01T07:29:07.694Z"
+  },
+  {
+    "id": "ann_1796110159419_jaw5",
+    "sample_id": "s1__v4_cement_7b__kb_111658903-Kiln-Burning-Systems__0007_03",
+    "field": "response",
+    "quote": "gas velocity at nozzle exit, nozzle diameter, and nozzle-to-plate distance",
+    "note": "Narrow nozzle-only scope; omits total pyro-processing system geometry and acid-alkali physical mixing models.",
+    "created_at": "2026-12-01T07:29:19.419Z"
+  },
+  {
+    "id": "ann_1796110168990_ftbj",
+    "sample_id": "spot__v5_cement_7b__astm_c150_c3a",
+    "field": "response",
+    "quote": "maximum permissible C3A content is **7.0%**",
+    "note": "Wrong closed-book ASTM C150 limit: Type II max C3A is 8% and Type V max C3A is 5%.",
+    "created_at": "2026-12-01T07:29:28.990Z"
+  },
+  {
+    "id": "ann_1796110178713_ti86",
+    "sample_id": "spot__v5_cement_7b__en_197_1_cem",
+    "field": "response",
+    "quote": "**CEM I** — not more than **85% clinker**",
+    "note": "Wrong closed-book BS EN 197-1 limits (actual: CEM I 95-100%, CEM II/A 80-94%, CEM II/B 65-79%).",
+    "created_at": "2026-12-01T07:29:38.713Z"
+  },
+  {
+    "id": "ann_1796110191209_hikq",
+    "sample_id": "s1__v4_cement_7b__kb_FHWA-HRT-06-079_Concrete_Materials_Incompatibility_Vol1__0047_01",
+    "field": "response",
+    "quote": "Adding Class C fly ash or granulated slag to the cementitious system generally increases the required amount of water",
+    "note": "Reverses Class C fly ash water-demand behavior relative to FHWA reference.",
+    "created_at": "2026-12-01T07:29:51.209Z"
+  },
+  {
+    "id": "ann_1796110193971_yuh0",
+    "sample_id": "s1__v4_cement_7b__kb_FHWA-HRT-06-079_Concrete_Materials_Incompatibility_Vol1__0047_01",
+    "field": "response",
+    "quote": "minislump pat area of less than 10 cm2",
+    "note": "Wrong threshold by >14x: FHWA reference states < 14,800 mm2 (148 cm2 / 23 in2).",
+    "created_at": "2026-12-01T07:29:53.971Z"
+  },
+  {
+    "id": "ann_1796110197874_1g58",
+    "sample_id": "s1__v4_cement_7b__kb_46655215-Cement-Chemistry-2nd-Edition__0211_01",
+    "field": "response",
+    "quote": "75% CA and 25% AH3 increases the conversion rate from 48 hours at room temperature",
+    "note": "Fabricates specific mix/hour figures while missing C4ACHn formation and 25C / 25-60C temperature windows.",
+    "created_at": "2026-12-01T07:29:57.874Z"
+  },
+  {
+    "id": "ann_1796110202328_vvxi",
+    "sample_id": "s1__v4_cement_7b__kb_FHWA-HRT-06-079_Concrete_Materials_Incompatibility_Vol1__0065_01",
+    "field": "response",
+    "quote": "increased air content in the hardened concrete",
+    "note": "Reverses AEA/WRA incompatibility symptom: reference states total air contents decrease and AEA dosage must increase.",
+    "created_at": "2026-12-01T07:30:02.328Z"
+  }
+]
