@@ -1,0 +1,4 @@
+pypdf>=6.0
+scipy>=1.14
+pytest>=8.0
+google-genai>=1.0
