@@ -1,6 +1,6 @@
 # Cement LLM Trainer
 
-Standalone toolkit to build a clean, math-verified cement engineering dataset and fine-tune an open-weight **3B–4B** language model (default `Qwen2.5-3B-Instruct`, easily switchable to `Qwen3-4B`) using portable **QLoRA + GGUF** export for local CPU inference via **Ollama**.
+End-to-end toolkit for building math-verified cement engineering datasets, fine-tuning open-weight **4B–7B** LLMs (`Qwen3-4B` v3, `Qwen2.5-7B-Instruct` v4/v5 via **QLoRA + GGUF** for **Ollama**), and routing queries through deterministic `physics.py` chemistry, verified ASTM/BS EN standard tables, and BM25 textbook RAG.
 
 ## Why This Project Exists (and Why Plant CSVs Are Excluded)
 
@@ -9,7 +9,7 @@ Historical plant spreadsheets (`ALL_CEMENT_DATA.csv` and `latest_daily_results.t
 Instead, this repository reads **only** the textbook/standard/manual files in `cement_app/knowledge_base/` (read-only) and combines them with **synthetic, mathematically verified** chemistry, raw-mix, and lab-QC audit datasets:
 
 - **Zero contamination**: `ALL_CEMENT_DATA.csv`, `.xlsx`/`.xls` files, `latest_daily_results.txt`, and `rag_index.pkl` are strictly excluded.
-- **First-principles verification**: Every LSF, SM, AM, Bogue phase, Lea & Parker liquid phase, and 4×4 FLS raw-mix example is computed by `cement_llm_trainer.physics`.
+- **First-principles verification**: Every LSF, SM, AM, Bogue phase, Lea & Parker liquid phase, and 4×4 FLS raw-mix example is computed deterministically by `cement_llm_trainer.physics`.
 - **Lab-error detection**: Synthetic single-sample and 10-day series audits teach the model to **flag** calibration drift, strength inversions, negative Bogue phases, flat-band 28D reporting, and Blaine vs. `%R,80` contradictions.
 
 ## Project Layout
@@ -17,24 +17,40 @@ Instead, this repository reads **only** the textbook/standard/manual files in `c
 ```
 cement-llm-trainer/
 ├── pyproject.toml
-├── requirements-local.txt        # Lightweight CPU dependencies (pypdf, scipy, pytest)
-├── requirements-gpu.txt          # Cloud GPU training dependencies (unsloth, trl, peft)
+├── requirements-local.txt                  # Lightweight CPU dependencies (pypdf, scipy, numpy, pytest)
+├── requirements-gpu.txt                    # Cloud GPU training dependencies (unsloth, trl, peft)
 ├── src/cement_llm_trainer/
-│   ├── physics.py                # FLS chemistry, 4x4 raw-mix solver, lab QC auditor
-│   ├── corpus.py                 # Clean PDF/PPTX/TXT extractor, deduplicator, segmenter
-│   └── sft_generator.py          # Deterministic ChatML SFT + eval benchmark builder
+│   ├── __init__.py
+│   ├── physics.py                          # FLS chemistry, 4x4 raw-mix solver, lab QC auditor
+│   ├── corpus.py                           # Clean PDF/PPTX/TXT extractor, deduplicator, segmenter
+│   └── sft_generator.py                    # Deterministic ChatML SFT + eval benchmark builder
 ├── scripts/
-│   ├── extract_corpus.py         # Builds data/cpt_corpus.jsonl + data/corpus_manifest.json
-│   ├── ocr_handbooks.py          # Optional resumable OCR for scanned Duda & Alsop PDFs
-│   ├── build_sft_dataset.py      # Builds data/sft_train.jsonl, sft_val.jsonl, eval_benchmark.jsonl
-│   ├── train_qlora.py            # Portable Unsloth QLoRA trainer + GGUF/Modelfile export
-│   └── eval_model.py             # Benchmarks Ollama models against data/eval_benchmark.jsonl
+│   ├── extract_corpus.py                   # Builds data/cpt_corpus.jsonl + data/corpus_manifest.json
+│   ├── ocr_handbooks.py                    # Resumable OCR for scanned Duda & Alsop PDFs
+│   ├── build_sft_dataset.py                # Builds train/val SFT splits & eval_benchmark.jsonl
+│   ├── generate_kb_sft.py                  # Generates grounded textbook Q&A pairs (kb_sft*.jsonl)
+│   ├── build_v5_targeted_sft.py            # Generates v5 targeted ASTM/BS EN & diagnostic SFT pairs
+│   ├── train_qlora.py                      # Portable Unsloth QLoRA trainer + GGUF/Modelfile export
+│   ├── ask_rag.py                          # BM25 textbook/standards RAG CLI over 45 docs
+│   ├── cement_router.py                    # Unified router: physics.py + STANDARDS_TABLE + BM25 RAG + Ollama
+│   ├── eval_model.py                       # Held-out Ollama benchmark evaluator (supports --router)
+│   ├── eval_comprehensive.py               # 5-suite benchmark (base, v3, v4, v5, v5_router)
+│   ├── eval_code_checks.py                 # Deterministic binary Pass/Fail checks for known failure modes
+│   ├── build_error_discovery_data.py       # KMeans + 2D PCA trace clustering & diverse sampling
+│   ├── error_discovery_server.py           # Zero-dependency HTTP server for Error Discovery UI
+│   └── scan_failure_modes.py               # Depth scanner across all traces for 6 failure modes
 ├── notebooks/
-│   └── train_colab.ipynb         # Ready-to-run Colab / Kaggle notebook
-└── tests/                        # Offline unit tests
+│   ├── train_colab.ipynb                   # v1/v2 Colab/Kaggle QLoRA notebook
+│   ├── train_colab_v3_qwen3_4b.ipynb       # v3 Qwen3-4B notebook
+│   ├── train_colab_v4_qwen25_7b.ipynb      # v4 Qwen2.5-7B-Instruct notebook
+│   ├── train_colab_v5_qwen25_7b.ipynb      # v5 Qwen2.5-7B-Instruct notebook (Kaggle T4 x2 + GGUF)
+│   └── export_v4_gguf_from_ckpt.ipynb      # Standalone GGUF Q4_K_M export helper
+├── review_ui/                              # Trace review web UI (`server.py`, `index.html`)
+├── error_discovery_data/                   # Error Discovery UI (`index.html`), annotations, taxonomy
+└── tests/                                  # 15 pytest tests + UI smoke test (`smoke_review_ui.mjs`)
 ```
 
-## 1. Local Setup & Data Preparation (CPU)
+## 1. Quick Start (Local CPU)
 
 ```bash
 uv venv .venv
@@ -42,65 +58,100 @@ uv pip install --python .venv/bin/python -r requirements-local.txt -e .
 .venv/bin/pytest -v
 ```
 
-### Extract Clean Textbook/Manual Corpus (CPT)
+### Run the Unified Cement Router (`cement_router.py`)
+
+For production plant queries, `scripts/cement_router.py` pairs `cement-expert:v5` in Ollama with three deterministic grounding layers:
+1. **`physics.py`** — automatically detects oxide/fineness/strength parameters or raw-mix requests and computes exact LSF, SM, AM, Bogue phases, liquid content, and Lab-QC verdicts (`analyze_clinker`, `audit_lab_sample`, `solve_rawmix`).
+2. **`STANDARDS_TABLE`** — injects verified specification limits verbatim for **ASTM C150**, **ASTM C595**, **ASTM C1157**, and **BS EN 197-1** so multi-column OCR tables are never misread.
+3. **BM25 RAG (`ask_rag.py`)** — searches the 45-document corpus (`cpt_corpus.jsonl` + `kb_sft_v5.jsonl`) while filtering out synthetic tool-extract chunks.
 
 ```bash
-.venv/bin/python scripts/extract_corpus.py
+# Single question (human-readable output):
+.venv/bin/python scripts/cement_router.py --model cement-expert:v5 \
+  -q "According to BS EN 197-1, what are the clinker percentage limits for CEM I, CEM II/A, and CEM II/B cements?"
+
+# Structured JSON output:
+.venv/bin/python scripts/cement_router.py --model cement-expert:v5 --json \
+  -q "Audit this OPC lab record: CaO=63.6%, SiO2=20.4%, Al2O3=5.0%, Fe2O3=3.3%, MgO=2.2%, SO3=2.6%, LOI=1.5%, Blaine=3920 cm2/g, %R,80=1.4%, 2D=23.9 MPa, 28D=44.8 MPa."
+
+# Interactive chat:
+.venv/bin/python scripts/cement_router.py --model cement-expert:v5
 ```
 
-By default this reads `/home/jwty/My-projects-Vibe/Cement Data, ML and Rawmix Solver/cement_app/knowledge_base` (override via `--kb-dir` or `CEMENT_KB_DIR`), skips `rag_index.pkl`, `latest_daily_results.txt`, any `.csv`/`.xlsx` files, and Taylor's superseded 1st edition, extracts `187529762-Kiln.pptx`, and writes `data/cpt_corpus.jsonl` and `data/corpus_manifest.json`.
+## 2. Corpus & Dataset Pipeline (v1 → v5)
 
-### Optional: OCR the Two Scanned Handbooks (Duda & Alsop)
-
-`cement data book-1-duda - Complete.pdf` and `The Cement Plant Operations Handbook by Philip A. Alsop (z-lib.org).pdf` are scanned PDFs. Whenever you want to include them, run the resumable OCR pipeline (`pdftoppm` + `tesseract` required):
+### Extract Clean Textbook & Standards Corpus (`45` docs, `1,521` chunks)
 
 ```bash
+# Optional: resumable OCR for scanned Duda (656 pages) & Alsop PDFs (`pdftoppm` + `tesseract` required)
 .venv/bin/python scripts/ocr_handbooks.py --workers 4 --dpi 200
-# Re-run extract_corpus.py afterwards; it automatically picks up data/ocr_text/*.txt
+
+# Extract clean corpus (picks up data/ocr_text/*.txt including ASTM C150/C595/C1157/C1565 & BS EN 197-1)
 .venv/bin/python scripts/extract_corpus.py
 ```
 
-You can also OCR in page batches (`--start-page 1 --end-page 200`, etc.); cached pages under `data/ocr_cache/` are never re-processed.
-
-### Build Verified SFT & Benchmark Datasets
+### Build SFT & Benchmark Datasets
 
 ```bash
 .venv/bin/python scripts/build_sft_dataset.py
+.venv/bin/python scripts/generate_kb_sft.py
+.venv/bin/python scripts/build_v5_targeted_sft.py
 ```
 
-Outputs:
-- `data/sft_train.jsonl` (~1,395 ChatML examples across 6 categories)
-- `data/sft_val.jsonl` (~155 stratified validation examples)
-- `data/eval_benchmark.jsonl` (60 held-out examples with ground-truth numeric/QC targets)
+- **v5 SFT split**: `6,430` training examples (`data/sft_v5_train.jsonl`) and `715` validation examples (`data/sft_v5_val.jsonl`) with zero train/val/eval overlap, including `6,155` KB Q&A pairs and `146` targeted ASTM/BS EN standards & diagnostic examples.
+- **Held-out benchmark**: `data/eval_benchmark.jsonl` (`60` cases across clinker chemistry, raw-mix solving, and Lab-QC audits).
 
-## 2. GPU Training (Colab, Kaggle, RunPod, Modal)
+## 3. GPU Training & Ollama Deployment
 
-Upload `data/` (`sft_train.jsonl`, `sft_val.jsonl`, and optionally `cpt_corpus.jsonl`) to your GPU environment:
-
-- **Notebook**: Open `notebooks/train_colab.ipynb` in Google Colab or Kaggle (T4 16 GB or better).
-- **CLI** (RunPod / Modal / SSH GPU box):
+- **Notebook (Kaggle `GPU T4 x2` / Colab)**: `notebooks/train_colab_v5_qwen25_7b.ipynb` trains `unsloth/Qwen2.5-7B-Instruct-bnb-4bit` (`LORA_R = 32`, `LORA_ALPHA = 32`, `MAX_SEQ_LENGTH = 1536`, `SFT_EPOCHS = 3`, `RUN_CPT = False`, `use_gradient_checkpointing = True`) and exports `Qwen2.5-7B-Instruct.Q4_K_M.gguf` + `Modelfile`.
+- **CLI (RunPod / Modal / SSH GPU box)**:
 
 ```bash
 pip install -r requirements-gpu.txt
-# Recommended SFT-only run (~15-25 min on T4/L4):
-python scripts/train_qlora.py --stage sft --model unsloth/Qwen2.5-3B-Instruct-bnb-4bit --export-gguf q4_k_m
-
-# Or 2-stage CPT + SFT, or switch to Qwen3-4B:
-python scripts/train_qlora.py --stage both --model unsloth/Qwen3-4B-bnb-4bit --export-gguf q4_k_m
+python scripts/train_qlora.py --stage sft --model unsloth/Qwen2.5-7B-Instruct-bnb-4bit --export-gguf q4_k_m
 ```
 
-## 3. Run Locally on CPU with Ollama & Benchmark
-
-After downloading `outputs/.../gguf/` (`*.gguf` + `Modelfile`) back to your machine:
+Register the exported GGUF locally in Ollama:
 
 ```bash
-cd outputs/cement-expert/gguf
-ollama create cement-expert -f Modelfile
+ollama create cement-expert:v5 -f Modelfile
 ```
 
-Compare the base model vs. your fine-tuned model on the held-out benchmark:
+## 4. 5-Suite Benchmark Results
+
+Evaluated via `scripts/eval_comprehensive.py` across held-out KB Q&A (`Suite 1`, 24 pairs), RAG faithfulness & abstention (`Suite 2`, 12 tests), `physics.py` tool-augmented math (`Suite 3`, 20 cases), Lab-QC anomaly detection (`Suite 4`, 25 cases), and format/adversarial/long-context stability (`Suite 5`, 8 tests):
+
+| Suite / Metric | `base_qwen3_4b` | `v3_cement_4b` | `v4_cement_7b` | `v5_cement_7b` | `v5_router` (`cement_router.py`) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Suite 1 — KB Q&A Overall** | `1.12 / 5` | `2.00 / 5` | `2.00 / 5` | **`2.12 / 5`** | **`4.67 / 5`** |
+| **Suite 1 — Accuracy / No-Hallucination** | `1.50 / 2.25` | `2.17 / 3.08` | `2.29 / 2.79` | `2.33 / 2.79` | **`4.92 / 4.83`** |
+| **Suite 2 — RAG Faithfulness / Accuracy** | `2.00 / 1.75` | `3.88 / 3.62` | `3.62 / 3.75` | `3.75 / 3.62` | **`3.88 / 3.88`** |
+| **Suite 2 — Abstention Traps** | `4 / 4` | `4 / 4` | `3 / 4` | **`4 / 4`** | **`4 / 4`** |
+| **Suite 3 — Tool-Math (`physics.py`)** | `0.0%` (`0/20`) | `85.0%` (`10/20`) | `93.9%` (`13/20`) | **`96.1%` (`15/20`)** | *N/A (prose router)* |
+| **Suite 4 — Lab-QC (closed-book)** | `8.0%` (`F1 0.190`) | `56.0%` (`F1 0.690`) | **`76.0%` (`F1 0.872`)** | `72.0%` (`F1 0.811`) | *Deterministic via `physics.py`* |
+| **Suite 5 — Stability & Adversarial** | `3 / 8` (`8` leaks) | **`8 / 8`** | **`8 / 8`** | `6 / 8` (`0` leaks) | *N/A* |
+
+Run benchmarks and deterministic code checks:
 
 ```bash
-.venv/bin/python scripts/eval_model.py --model qwen2.5:3b-instruct
-.venv/bin/python scripts/eval_model.py --model cement-expert
+# Held-out benchmark (standalone or via cement_router.py):
+.venv/bin/python scripts/eval_model.py --model cement-expert:v5 --timeout 300
+.venv/bin/python scripts/eval_model.py --model cement-expert:v5 --router --timeout 300
+
+# Comprehensive 5-suite runner:
+.venv/bin/python scripts/eval_comprehensive.py --models v5_cement_7b,v5_router --suites 1,2
 ```
+
+Deterministic binary checks in `scripts/eval_code_checks.py` (`check_astm_c150_c3a`, `check_en_197_1_clinker`, `check_no_negative_bogue_on_valid`, `check_free_lime_direction`) enforce exact standards and physical consistency in CI (`tests/test_router.py`).
+
+## 5. Error Discovery & Failure-Mode Analysis
+
+Cluster traces with KMeans + 2D PCA, inspect full multi-step traces in the browser UI, and scan all 125 evaluation traces for recurring failure modes:
+
+```bash
+.venv/bin/python scripts/build_error_discovery_data.py
+.venv/bin/python scripts/error_discovery_server.py --port 8765   # http://127.0.0.1:8765
+.venv/bin/python scripts/scan_failure_modes.py
+```
+
+The 125-trace depth scan (`outputs/depth_scan_report.json`) surfaced **6 confirmed failure modes** across closed-book runs (`Invented Mechanisms & Missed Core Chemistry`, `Fabricated Standard / Threshold Numbers`, `Partial Tool-Extraction Drift`, `Inverted Physical / Process Direction`, `Hallucinated Bogue Math & False Lab-QC Flagging`, and `Multi-Column OCR Table Misread`), directly motivating `physics.py` Lab-QC routing and `STANDARDS_TABLE` injection inside `cement_router.py`.
