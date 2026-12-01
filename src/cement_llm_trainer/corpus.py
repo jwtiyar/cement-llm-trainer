@@ -17,7 +17,7 @@ from pypdf import PdfReader
 DEFAULT_KB_DIR = Path(
     os.environ.get(
         "CEMENT_KB_DIR",
-        "/home/jwty/My-projects-Vibe/Cement Data, ML and Rawmix Solver/cement_app/knowledge_base",
+        str(Path("knowledge_base")),
     )
 )
 

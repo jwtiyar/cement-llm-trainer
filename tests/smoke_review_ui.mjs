@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-const require = createRequire("/home/jwty/My-projects-Vibe/VetDrugs-TS/package.json");
+const require = createRequire(process.env.PLAYWRIGHT_PACKAGE_JSON || import.meta.url);
 const { chromium } = require("playwright");
 
 const baseUrl = process.env.REVIEW_UI_URL || "http://127.0.0.1:8799";

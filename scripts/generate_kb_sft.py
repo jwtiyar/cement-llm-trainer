@@ -22,7 +22,6 @@ from cement_llm_trainer.sft_generator import SYSTEM_PROMPT
 
 DEFAULT_ENV_PATHS = [
     Path(".env"),
-    Path("/home/jwty/My-projects-Vibe/Cement Data, ML and Rawmix Solver/.env"),
 ]
 
 
