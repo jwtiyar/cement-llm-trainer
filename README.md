@@ -177,3 +177,9 @@ Cluster traces with KMeans + 2D PCA, inspect full multi-step traces in the brows
 ```
 
 The 125-trace depth scan (`outputs/depth_scan_report.json`) surfaced **6 confirmed failure modes** across closed-book runs (`Invented Mechanisms & Missed Core Chemistry`, `Fabricated Standard / Threshold Numbers`, `Partial Tool-Extraction Drift`, `Inverted Physical / Process Direction`, `Hallucinated Bogue Math & False Lab-QC Flagging`, and `Multi-Column OCR Table Misread`), directly motivating `physics.py` Lab-QC routing and `STANDARDS_TABLE` injection inside `cement_router.py`.
+
+## License & Disclaimer
+
+- **License:** [Apache-2.0](LICENSE) (matching the base `Qwen2.5-7B-Instruct` model).
+- **Engineering Disclaimer:** This is an experimental hobby project. Model outputs are not a substitute for certified laboratory testing, ASTM/BS EN compliance sign-off, or professional plant engineering judgment.
+- **Copyright Notice:** No copyrighted textbooks, standards PDFs, or proprietary plant datasets are distributed in this repository or in the published GGUF weights.
