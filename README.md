@@ -1,6 +1,18 @@
 # Cement LLM Trainer
 
-End-to-end toolkit for building math-verified cement engineering datasets, fine-tuning open-weight **4B–7B** LLMs (`Qwen3-4B` v3, `Qwen2.5-7B-Instruct` v4/v5 via **QLoRA + GGUF** for **Ollama**), and routing queries through deterministic `physics.py` chemistry, verified ASTM/BS EN standard tables, and BM25 textbook RAG.
+> **Note:** This is a personal **training and fine-tuning hobby project** exploring how far a compact, locally runnable **4B–7B** open-weight model can go in cement engineering when paired with deterministic chemistry and retrieval tools.
+
+End-to-end toolkit for building math-verified cement engineering datasets, fine-tuning open-weight **4B–7B** LLMs (`Qwen3-4B` v3, `Qwen2.5-7B-Instruct` v4/v5 via **Unsloth 4-bit QLoRA + TRL/PEFT + GGUF `Q4_K_M`** for **Ollama**), and routing queries through deterministic `physics.py` chemistry, verified ASTM/BS EN standard tables, and BM25 textbook RAG.
+
+## How the Fine-Tuned Model Behaves & Where It Shines
+
+- **Technology stack:** `unsloth/Qwen2.5-7B-Instruct-bnb-4bit` fine-tuned with **4-bit QLoRA** (`LORA_R=32`, `LORA_ALPHA=32`, 3 epochs), exported to **GGUF (`Q4_K_M`)** for **Ollama** (`cement-expert:v5`), and optionally paired with **`physics.py`** and **`cement_router.py`** (BM25 RAG + `STANDARDS_TABLE`).
+- **Strongest parts (standalone `.gguf`):**
+  - **Lab-QC anomaly detection (`72.0%` / `0.811 F1` vs `8.0%` on base):** Flags strength inversions (`2D >= 28D`), impossible oxide mass balances, negative Bogue phases, and Blaine vs. `%R,80` contradictions.
+  - **Tool-augmented chemistry (`96.1%`):** Reliably structures `physics.py` calls for LSF, SM, AM, Bogue phases, liquid phase, and 4×4 raw-mix solving.
+  - **RAG faithfulness & safety:** `4/4` on abstention traps and `0` prompt/system leaks (`8` leaks on base).
+- **Where you should use `physics.py` + `cement_router.py`:**
+  - Closed-book textbook/standards Q&A (`2.12 / 5` standalone vs **`4.67 / 5`** with `cement_router.py`) and open-ended process troubleshooting. Users can easily set up both `physics.py` and `cement_router.py` locally (see **Quick Start** below).
 
 ## Why This Project Exists (and Why Plant CSVs Are Excluded)
 
@@ -130,6 +142,16 @@ Evaluated via `scripts/eval_comprehensive.py` across held-out KB Q&A (`Suite 1`,
 | **Suite 3 — Tool-Math (`physics.py`)** | `0.0%` (`0/20`) | `85.0%` (`10/20`) | `93.9%` (`13/20`) | **`96.1%` (`15/20`)** | *N/A (prose router)* |
 | **Suite 4 — Lab-QC (closed-book)** | `8.0%` (`F1 0.190`) | `56.0%` (`F1 0.690`) | **`76.0%` (`F1 0.872`)** | `72.0%` (`F1 0.811`) | *Deterministic via `physics.py`* |
 | **Suite 5 — Stability & Adversarial** | `3 / 8` (`8` leaks) | **`8 / 8`** | **`8 / 8`** | `6 / 8` (`0` leaks) | *N/A* |
+
+### Live Process-Troubleshooting Spotcheck (False Set vs. Flash Set)
+
+Tested on a non-calculation OPC false-set symptom prompt (rapid stiffening in 10 min, no heat, reversible on remixing):
+
+| Model | Diagnosis | Notes |
+| :--- | :--- | :--- |
+| **`cement-expert:v5` (standalone `.gguf`)** | ❌ Misdiagnosed as flash set | Offline 7B without RAG |
+| **`cement_router.py` + `cement-expert:v5`** | ✅ **Correct** (false set, `105 °C` gypsum dehydration) | Concise, **textbook-cited** (Duda), 100% local |
+| **`deepseek-v4.1-flash-free` / `mimo-v2.6-flash-free`** | ✅ **Correct** (false set, hemihydrate) | Detailed cooler/mill triggers & lab checks (cloud) |
 
 Run benchmarks and deterministic code checks:
 
