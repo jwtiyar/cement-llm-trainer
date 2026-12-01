@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cement LLM Trace Review</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #18202c;
+      --muted: #5b6576;
+      --border: #dfe3ea;
+      --accent: #2563eb;
+      --pass: #15803d;
+      --pass-bg: #dcfce7;
+      --fail: #b91c1c;
+      --fail-bg: #fee2e2;
+      --defer: #b45309;
+      --defer-bg: #fef3c7;
+      --sys: #64748b;
+      --ref: #4f46e5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+    }
+    .stats {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .pill {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #eef2ff;
+      color: #3730a3;
+    }
+    .pill.pass { background: var(--pass-bg); color: var(--pass); }
+    .pill.fail { background: var(--fail-bg); color: var(--fail); }
+    .pill.defer { background: var(--defer-bg); color: var(--defer); }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    select, input[type="text"], button {
+      font: inherit;
+      font-size: 13px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      background: var(--card);
+      color: var(--text);
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover:not(:disabled) { background: #f1f5f9; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    main {
+      max-width: 1360px;
+      margin: 18px auto;
+      padding: 0 18px 40px;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+    main.with-ref {
+      grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+      align-items: start;
+    }
+    @media (max-width: 960px) {
+      main.with-ref { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .meta-left { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .trace-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; font-size: 14px; }
+    details.collapsible {
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--sys);
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 12px;
+      background: #f8fafc;
+    }
+    details.collapsible summary {
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--sys);
+    }
+    .msg-block {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      background: #fff;
+    }
+    .msg-block.user { border-left: 4px solid var(--accent); background: #f8fbff; }
+    .msg-block.assistant { border-left: 4px solid #0f766e; }
+    .msg-block.ref { border-left: 4px solid var(--ref); }
+    .role-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .md h3, .md h4 { margin: 10px 0 6px; font-size: 15px; }
+    .md p { margin: 6px 0; }
+    .md ul { margin: 6px 0; padding-left: 20px; }
+    .md code {
+      background: #f1f5f9;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+    }
+    .md pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 12.5px;
+    }
+    .md table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0;
+      font-size: 13px;
+    }
+    .md th, .md td {
+      border: 1px solid var(--border);
+      padding: 6px 8px;
+      text-align: left;
+    }
+    .md th { background: #f1f5f9; font-weight: 600; }
+    .feedback-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+      margin-top: 10px;
+    }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .btn-pass {
+      background: var(--pass-bg);
+      color: var(--pass);
+      border-color: #86efac;
+      padding: 9px 18px;
+      font-size: 14px;
+    }
+    .btn-pass.active { background: var(--pass); color: #fff; border-color: var(--pass); }
+    .btn-fail {
+      background: var(--fail-bg);
+      color: var(--fail);
+      border-color: #fca5a5;
+      padding: 9px 18px;
+      font-size: 14px;
+    }
+    .btn-fail.active { background: var(--fail); color: #fff; border-color: var(--fail); }
+    .btn-defer {
+      background: var(--defer-bg);
+      color: var(--defer);
+      border-color: #fcd34d;
+      padding: 9px 16px;
+      font-size: 14px;
+    }
+    .btn-defer.active { background: var(--defer); color: #fff; border-color: var(--defer); }
+    textarea {
+      width: 100%;
+      min-height: 76px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font: inherit;
+      font-size: 13.5px;
+      resize: vertical;
+    }
+    .shortcut-hint {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    kbd {
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>Cement LLM Trace Review</span>
+      <span id="counter-pill" class="pill">0 / 0</span>
+    </div>
+    <div class="stats" id="stats-bar">Loading...</div>
+    <div class="controls">
+      <select id="category-filter" aria-label="Filter by category">
+        <option value="all">All categories</option>
+        <option value="clinker_chemistry_calc">clinker_chemistry_calc</option>
+        <option value="rawmix_solve">rawmix_solve</option>
+        <option value="lab_qc_single_sample">lab_qc_single_sample</option>
+        <option value="lab_qc_series_audit">lab_qc_series_audit</option>
+      </select>
+      <input id="jump-input" type="text" placeholder="Jump ID (e.g. eval_chem_0002)" size="20" />
+      <button id="jump-btn" type="button">Go</button>
+      <button id="toggle-ref-btn" type="button">Hide Reference</button>
+      <button id="prev-btn" type="button">← Prev</button>
+      <button id="next-btn" type="button">Next →</button>
+    </div>
+  </header>
+
+  <main id="main-grid" class="with-ref">
+    <section class="card" id="trace-panel">
+      <div class="meta-row">
+        <div class="meta-left">
+          <span class="trace-id" id="trace-id">—</span>
+          <span class="pill" id="trace-category">—</span>
+          <span class="pill" id="auto-score">—</span>
+        </div>
+        <span class="pill" id="current-label-pill">Unlabeled</span>
+      </div>
+
+      <details class="collapsible" id="system-details">
+        <summary>System Prompt (click to expand)</summary>
+        <div class="md" id="system-content" style="margin-top:8px;font-size:13px;"></div>
+      </details>
+
+      <div class="msg-block user">
+        <div class="role-label">User Prompt</div>
+        <div class="md" id="user-content"></div>
+      </div>
+
+      <div class="msg-block assistant">
+        <div class="role-label">Model Response (cement-expert)</div>
+        <div class="md" id="model-content"></div>
+      </div>
+
+      <div class="feedback-bar">
+        <div class="btn-group">
+          <button type="button" class="btn-pass" id="pass-btn">Pass (1)</button>
+          <button type="button" class="btn-fail" id="fail-btn">Fail (2)</button>
+          <button type="button" class="btn-defer" id="defer-btn">Defer (D)</button>
+          <button type="button" id="undo-btn">Undo (U)</button>
+          <span id="save-status" style="font-size:12px;color:var(--muted);margin-left:auto;">Saved</span>
+        </div>
+        <textarea id="note-input" placeholder="Review notes: describe formula errors, hallucinated values, or why it passed/failed..."></textarea>
+        <div class="shortcut-hint">
+          <span>
+            <kbd>←</kbd>/<kbd>→</kbd> Navigate &nbsp;
+            <kbd>1</kbd> Pass &nbsp; <kbd>2</kbd> Fail &nbsp; <kbd>D</kbd> Defer &nbsp;
+            <kbd>U</kbd> Undo &nbsp; <kbd>Ctrl/Cmd+S</kbd> Save &nbsp; <kbd>Ctrl/Cmd+Enter</kbd> Save &amp; Next
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <aside class="card msg-block ref" id="ref-panel">
+      <div class="role-label">Reference Panel (Ground Truth &amp; Automated Checks)</div>
+      <details class="collapsible" open>
+        <summary>Automated Eval Breakdown</summary>
+        <pre id="eval-json" style="white-space:pre-wrap;font-size:12px;margin:8px 0 0;"></pre>
+      </details>
+      <details class="collapsible">
+        <summary>Ground Truth JSON</summary>
+        <pre id="gt-json" style="white-space:pre-wrap;font-size:12px;margin:8px 0 0;"></pre>
+      </details>
+      <div style="margin-top:10px;">
+        <div class="role-label">Verified Expected Answer</div>
+        <div class="md" id="expected-content"></div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    let traces = [];
+    let currentIndex = 0;
+    let undoStack = [];
+    let noteTimer = null;
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderInline(escaped) {
+      return escaped
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+        .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+    }
+
+    function renderMarkdownSafe(raw) {
+      const safe = escapeHtml(raw);
+      const lines = safe.split("\n");
+      const out = [];
+      let inList = false;
+      let inTable = false;
+
+      const closeList = () => { if (inList) { out.push("</ul>"); inList = false; } };
+      const closeTable = () => { if (inTable) { out.push("</tbody></table>"); inTable = false; } };
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trimEnd();
+        if (/^\|.+\|$/.test(line.trim())) {
+          closeList();
+          const cells = line.trim().slice(1, -1).split("|").map(c => c.trim());
+          if (!inTable) {
+            const next = (lines[i + 1] || "").trim();
+            if (/^\|[\s:|-]+\|$/.test(next)) {
+              out.push("<table><thead><tr>" + cells.map(c => `<th>${renderInline(c)}</th>`).join("") + "</tr></thead><tbody>");
+              i++;
+              inTable = true;
+              continue;
+            }
+          }
+          if (inTable) {
+            out.push("<tr>" + cells.map(c => `<td>${renderInline(c)}</td>`).join("") + "</tr>");
+            continue;
+          }
+        } else {
+          closeTable();
+        }
+
+        if (/^###\s+/.test(line)) {
+          closeList();
+          out.push(`<h3>${renderInline(line.replace(/^###\s+/, ""))}</h3>`);
+        } else if (/^##\s+/.test(line)) {
+          closeList();
+          out.push(`<h3>${renderInline(line.replace(/^##\s+/, ""))}</h3>`);
+        } else if (/^[-*]\s+/.test(line.trim())) {
+          if (!inList) { out.push("<ul>"); inList = true; }
+          out.push(`<li>${renderInline(line.trim().replace(/^[-*]\s+/, ""))}</li>`);
+        } else if (line.trim() === "") {
+          closeList();
+        } else {
+          closeList();
+          out.push(`<p>${renderInline(line)}</p>`);
+        }
+      }
+      closeList();
+      closeTable();
+      return out.join("\n");
+    }
+
+    async function loadTraces(preserveId = null) {
+      const cat = document.getElementById("category-filter").value;
+      const res = await fetch(`/api/traces?category=${encodeURIComponent(cat)}`);
+      const data = await res.json();
+      traces = data.traces || [];
+      if (preserveId) {
+        const idx = traces.findIndex(t => t.id === preserveId);
+        currentIndex = idx >= 0 ? idx : 0;
+      } else {
+        currentIndex = Math.min(currentIndex, Math.max(0, traces.length - 1));
+      }
+      renderCurrent();
+    }
+
+    function updateStats() {
+      const total = traces.length;
+      const labeled = traces.filter(t => t.label).length;
+      const remaining = total - labeled;
+      const passN = traces.filter(t => t.label === "pass").length;
+      const failN = traces.filter(t => t.label === "fail").length;
+      const deferN = traces.filter(t => t.label === "defer").length;
+      document.getElementById("counter-pill").textContent = total ? `${currentIndex + 1} / ${total} (${remaining} remaining)` : "0 / 0";
+      document.getElementById("stats-bar").textContent = `Labeled: ${labeled}/${total} · Pass: ${passN} · Fail: ${failN} · Defer: ${deferN}`;
+    }
+
+    function renderCurrent() {
+      updateStats();
+      const prevBtn = document.getElementById("prev-btn");
+      const nextBtn = document.getElementById("next-btn");
+      prevBtn.disabled = currentIndex <= 0;
+      nextBtn.disabled = currentIndex >= traces.length - 1;
+
+      if (!traces.length) {
+        document.getElementById("trace-id").textContent = "No traces";
+        return;
+      }
+      const t = traces[currentIndex];
+      document.getElementById("trace-id").textContent = t.id;
+      document.getElementById("trace-category").textContent = t.category;
+
+      const ev = t.eval_result || {};
+      const autoEl = document.getElementById("auto-score");
+      if ("fields_passed" in ev) {
+        autoEl.textContent = `Auto math: ${ev.fields_passed}/${ev.fields_total}`;
+        autoEl.className = "pill " + (ev.exact_all_pass ? "pass" : "fail");
+      } else if ("correct" in ev) {
+        autoEl.textContent = `Auto QC: ${ev.correct ? "CORRECT" : "WRONG"}`;
+        autoEl.className = "pill " + (ev.correct ? "pass" : "fail");
+      } else {
+        autoEl.textContent = "Not auto-scored";
+        autoEl.className = "pill";
+      }
+
+      const lblPill = document.getElementById("current-label-pill");
+      lblPill.textContent = t.label ? t.label.toUpperCase() : "UNLABELED";
+      lblPill.className = "pill " + (t.label || "");
+
+      document.getElementById("pass-btn").classList.toggle("active", t.label === "pass");
+      document.getElementById("fail-btn").classList.toggle("active", t.label === "fail");
+      document.getElementById("defer-btn").classList.toggle("active", t.label === "defer");
+
+      document.getElementById("system-content").innerHTML = renderMarkdownSafe(t.system_prompt);
+      document.getElementById("user-content").innerHTML = renderMarkdownSafe(t.user_prompt);
+      document.getElementById("model-content").innerHTML = renderMarkdownSafe(t.model_response);
+      document.getElementById("expected-content").innerHTML = renderMarkdownSafe(t.expected_answer);
+      document.getElementById("eval-json").textContent = JSON.stringify(t.eval_result || {}, null, 2);
+      document.getElementById("gt-json").textContent = JSON.stringify(t.ground_truth || {}, null, 2);
+      document.getElementById("note-input").value = t.note || "";
+      document.getElementById("undo-btn").disabled = undoStack.length === 0;
+    }
+
+    async function saveLabel(labelValue, advance = false, pushUndo = true) {
+      if (!traces.length) return;
+      const t = traces[currentIndex];
+      const note = document.getElementById("note-input").value;
+      if (pushUndo) {
+        undoStack.push({ id: t.id, label: t.label ?? null, note: t.note || "" });
+      }
+      t.label = labelValue;
+      t.note = note;
+      document.getElementById("save-status").textContent = "Saving...";
+      renderCurrent();
+
+      await fetch("/api/label", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: t.id, label: labelValue, note }),
+      });
+      document.getElementById("save-status").textContent = "Saved";
+      if (advance && currentIndex < traces.length - 1) {
+        currentIndex++;
+        renderCurrent();
+      }
+    }
+
+    async function undoLast() {
+      if (!undoStack.length) return;
+      const prev = undoStack.pop();
+      const idx = traces.findIndex(t => t.id === prev.id);
+      if (idx >= 0) {
+        currentIndex = idx;
+        traces[idx].label = prev.label;
+        traces[idx].note = prev.note;
+        document.getElementById("note-input").value = prev.note;
+        renderCurrent();
+      }
+      await fetch("/api/label", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: prev.id, label: prev.label, note: prev.note }),
+      });
+      document.getElementById("save-status").textContent = "Undone & saved";
+    }
+
+    document.getElementById("pass-btn").addEventListener("click", () => saveLabel("pass"));
+    document.getElementById("fail-btn").addEventListener("click", () => saveLabel("fail"));
+    document.getElementById("defer-btn").addEventListener("click", () => saveLabel("defer"));
+    document.getElementById("undo-btn").addEventListener("click", undoLast);
+    document.getElementById("prev-btn").addEventListener("click", () => { if (currentIndex > 0) { currentIndex--; renderCurrent(); } });
+    document.getElementById("next-btn").addEventListener("click", () => { if (currentIndex < traces.length - 1) { currentIndex++; renderCurrent(); } });
+    document.getElementById("category-filter").addEventListener("change", () => { currentIndex = 0; loadTraces(); });
+    document.getElementById("jump-btn").addEventListener("click", () => {
+      const q = document.getElementById("jump-input").value.trim().toLowerCase();
+      if (!q) return;
+      const idx = traces.findIndex(t => t.id.toLowerCase().includes(q));
+      if (idx >= 0) { currentIndex = idx; renderCurrent(); }
+    });
+    document.getElementById("toggle-ref-btn").addEventListener("click", () => {
+      const ref = document.getElementById("ref-panel");
+      const main = document.getElementById("main-grid");
+      const hidden = ref.classList.toggle("hidden");
+      main.classList.toggle("with-ref", !hidden);
+      document.getElementById("toggle-ref-btn").textContent = hidden ? "Show Reference" : "Hide Reference";
+    });
+    document.getElementById("note-input").addEventListener("input", () => {
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(() => {
+        if (traces.length) saveLabel(traces[currentIndex].label ?? null, false, false);
+      }, 300);
+    });
+
+    document.addEventListener("keydown", (e) => {
+      const inInput = ["TEXTAREA", "INPUT", "SELECT"].includes(document.activeElement?.tagName || "");
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (traces.length) saveLabel(traces[currentIndex].label ?? null, false, false);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        if (traces.length) saveLabel(traces[currentIndex].label ?? null, true, false);
+        return;
+      }
+      if (inInput) return;
+      if (e.key === "ArrowLeft") { if (currentIndex > 0) { currentIndex--; renderCurrent(); } }
+      else if (e.key === "ArrowRight") { if (currentIndex < traces.length - 1) { currentIndex++; renderCurrent(); } }
+      else if (e.key === "1") { saveLabel("pass"); }
+      else if (e.key === "2") { saveLabel("fail"); }
+      else if (e.key.toLowerCase() === "d") { saveLabel("defer"); }
+      else if (e.key.toLowerCase() === "u") { undoLast(); }
+    });
+
+    loadTraces();
+  </script>
+</body>
+</html>
