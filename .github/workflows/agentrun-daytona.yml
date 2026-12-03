@@ -1,0 +1,106 @@
+name: AgentRun CI & PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  ci-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install AgentRun CLI
+        run: curl -fsSL https://agentrun.ai/install | sh -s -- --no-start
+
+      - name: Run typecheck, unit, and E2E tests on Daytona
+        env:
+          AGENTRUN_API_KEY: ${{ secrets.AGENTRUN_API_KEY }}
+        run: |
+          set -euo pipefail
+          tar --exclude=.git --exclude=node_modules --exclude=.venv --exclude=.env* -czf /tmp/repo.tar.gz .
+
+          REPO_FID=$(~/.agentrun/bin/agentrun files create \
+            --base-url "https://api.agentrun.ai/v2" \
+            --path "repo.tar.gz" \
+            --body-type "application/octet-stream" \
+            --body @/tmp/repo.tar.gz | jq -r .file.file_id)
+
+          jq -n --arg fid "$REPO_FID" --arg sha "${GITHUB_SHA::7}" '{
+            input: {
+              content: ("Extract repo.tar.gz into /tmp/repo (never /workspace, to avoid the 20,000-file sync limit). Inspect the project stack (package.json, pyproject.toml, Cargo.toml, etc.), install dependencies, and run typecheck, unit tests, and E2E tests if configured for commit " + $sha + ". Report exact pass/fail results and errors. If any test or typecheck fails, state FAILED clearly.")
+            },
+            file_ids: [$fid],
+            max_cost_usd: 1.00
+          }' > /tmp/ci-run.json
+
+          ~/.agentrun/bin/agentrun runs start "wb5003a1a6b-vibe-sandbox-daytona" \
+            --base-url "https://api.agentrun.ai/v2" \
+            --wait --timeout 300 \
+            --body @/tmp/ci-run.json > /tmp/ci-result.json
+
+          jq -r '.result.final_answer // "AgentRun CI did not return a final answer."' >> "$GITHUB_STEP_SUMMARY" < /tmp/ci-result.json
+
+  review-and-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install AgentRun CLI
+        run: curl -fsSL https://agentrun.ai/install | sh -s -- --no-start
+
+      - name: Review code changes with Codex agent
+        env:
+          AGENTRUN_API_KEY: ${{ secrets.AGENTRUN_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff "origin/${{ github.base_ref }}...HEAD" > /tmp/changes.patch
+          else
+            git show HEAD > /tmp/changes.patch
+          fi
+
+          PATCH_FID=$(~/.agentrun/bin/agentrun files create \
+            --base-url "https://api.agentrun.ai/v2" \
+            --path "changes.patch" \
+            --body-type "application/octet-stream" \
+            --body @/tmp/changes.patch | jq -r .file.file_id)
+
+          jq -n --arg fid "$PATCH_FID" --arg sha "${GITHUB_SHA::7}" '{
+            input: {
+              content: ("Review changes.patch (commit " + $sha + ") for bugs, security issues, edge cases, and missing tests. Write a clear, concise Markdown code review.")
+            },
+            file_ids: [$fid],
+            max_cost_usd: 1.00
+          }' > /tmp/review-run.json
+
+          ~/.agentrun/bin/agentrun runs start "wb5003a1a6b-vibe-reviewer-codex" \
+            --base-url "https://api.agentrun.ai/v2" \
+            --wait --timeout 300 \
+            --body @/tmp/review-run.json > /tmp/review-result.json
+
+          jq -r '.result.final_answer // "AgentRun review did not return a final answer."' /tmp/review-result.json > /tmp/review.md
+          cat /tmp/review.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment on PR or create PR if on feature branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            gh pr comment "${{ github.event.pull_request.number }}" --body-file /tmp/review.md
+          elif [ "${GITHUB_REF_NAME}" != "main" ] && [ "${GITHUB_REF_NAME}" != "master" ]; then
+            PR_NUM=$(gh pr list --head "${GITHUB_REF_NAME}" --state open --json number -q ".[0].number" || true)
+            if [ -z "$PR_NUM" ]; then
+              gh pr create --fill --body-file /tmp/review.md
+            else
+              gh pr comment "$PR_NUM" --body-file /tmp/review.md
+            fi
+          fi
