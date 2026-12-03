@@ -78,7 +78,7 @@ jobs:
               content: ("Review changes.patch (commit " + $sha + ") for bugs, security issues, edge cases, and missing tests. Write a clear, concise Markdown code review.")
             },
             file_ids: [$fid],
-            max_cost_usd: 1.00
+            max_cost_usd: 4.00
           }' > /tmp/review-run.json
 
           ~/.agentrun/bin/agentrun runs start "wb5003a1a6b-vibe-reviewer-codex" \
