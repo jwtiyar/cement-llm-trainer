@@ -164,3 +164,23 @@ def test_v6_notebooks_valid_json_syntax_and_kaggle_guards(nb_name: str):
     assert "PARAMETER stop" in joined
     assert "TEMPLATE" in joined
     assert "save_total_limit=1" in joined
+
+
+def test_v6_colab_notebook_valid_json_syntax_and_guards():
+    nb_path = ROOT / "notebooks" / "train_colab_v6_qwen25_7b.ipynb"
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+    all_code = []
+    for cell in nb["cells"]:
+        if cell["cell_type"] != "code":
+            continue
+        raw = "".join(cell["source"])
+        py_lines = [line for line in raw.splitlines() if not line.lstrip().startswith(("!", "%"))]
+        ast.parse("\n".join(py_lines), filename=f"train_colab_v6_qwen25_7b.ipynb:{cell['id']}")
+        all_code.append(raw)
+
+    joined = "\n".join(all_code)
+    assert "unsloth/Qwen2.5-7B-Instruct-bnb-4bit" in joined
+    assert "PatchFastRL" in joined
+    assert "PARAMETER stop" in joined
+    assert "TEMPLATE" in joined
+    assert "save_total_limit=1" in joined
