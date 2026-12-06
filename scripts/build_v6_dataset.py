@@ -101,13 +101,13 @@ def _format_stepwise_math_answer(ox: OxideAnalysis, include_optional: bool) -> s
                 f"  = `{lc_c3a:.2f} + {lc_c4af:.2f} + {ox.MgO:.2f} + {ox.Na2O:.2f} + {lc_k2o:.2f}` = **{lc:.2f}%**",
             ]
         )
-    lines.extend(
-        [
-            "",
-            f"**Summary:** LSF = {lsf_pct:.2f}%, SM = {sm_val:.3f}, AM = {am_val:.3f}; "
-            f"C3S = {ph['C3S']:.2f}%, C2S = {ph['C2S']:.2f}%, C3A = {ph['C3A']:.2f}%, C4AF = {ph['C4AF']:.2f}%.",
-        ]
+    summary_line = (
+        f"**Summary:** LSF = {lsf_pct:.2f}%, SM = {sm_val:.3f}, AM = {am_val:.3f}; "
+        f"C3S = {ph['C3S']:.2f}%, C2S = {ph['C2S']:.2f}%, C3A = {ph['C3A']:.2f}%, C4AF = {ph['C4AF']:.2f}%"
     )
+    if include_optional:
+        summary_line += f"; Liquid = {res['liquid_content']:.2f}%"
+    lines.extend(["", summary_line + "."])
     return "\n".join(lines)
 
 
@@ -161,7 +161,7 @@ def build_math_cot_examples(
         )
         assistant_msg = _format_stepwise_math_answer(ox, include_optional=not four_only)
         res = analyze_clinker(ox, cement=False)
-        gt = {
+        gt: dict[str, float | None] = {
             "LSF": res["moduli"]["LSF"],
             "SM": round(res["moduli"]["SM"], 3),
             "AM": round(res["moduli"]["AM"], 3),
@@ -169,11 +169,12 @@ def build_math_cot_examples(
             "C2S": res["phases"]["C2S"],
             "C3A": res["phases"]["C3A"],
             "C4AF": res["phases"]["C4AF"],
+            "liquid_content": None if four_only else res["liquid_content"],
         }
 
         messages: list[dict[str, str]] = []
-        # Half without system prompt so mobile/standalone GGUF works out of the box
-        if i % 2 == 1:
+        # Decouple system-prompt presence from 4-oxide vs 8-oxide prompts (50/50 within each)
+        if (i // 2) % 2 == 1:
             messages.append({"role": "system", "content": V5_SYSTEM_PROMPT})
         messages.extend(
             [
@@ -202,9 +203,33 @@ def build_math_cot_examples(
     return sft_records, grpo_prompts
 
 
+_CONFLICTING_V5_PERSONA_PROMPTS = frozenset(
+    {
+        "who are you?",
+        "what are you?",
+        "what can you do?",
+    }
+)
+
+
+def _is_conflicting_v5_persona(rec: dict[str, Any]) -> bool:
+    if rec.get("category") != "conversational_and_general":
+        return False
+    for msg in rec.get("messages", []):
+        if msg.get("role") == "user":
+            return msg.get("content", "").strip().lower() in _CONFLICTING_V5_PERSONA_PROMPTS
+    return False
+
+
 def _maybe_drop_system(rec: dict[str, Any], rng: random.Random, drop_prob: float) -> dict[str, Any]:
+    """Drop only the default V5_SYSTEM_PROMPT; preserve JSON-extraction and strict-RAG prompts."""
     msgs = list(rec.get("messages", []))
-    if msgs and msgs[0].get("role") == "system" and rng.random() < drop_prob:
+    if (
+        msgs
+        and msgs[0].get("role") == "system"
+        and msgs[0].get("content") == V5_SYSTEM_PROMPT
+        and rng.random() < drop_prob
+    ):
         rec = dict(rec)
         rec["messages"] = msgs[1:]
     return rec
@@ -235,22 +260,37 @@ def main() -> None:
 
     rng = random.Random(args.seed)
 
-    math_train, grpo_all = build_math_cot_examples(args.cot_train, seed=args.seed, prefix="math_cot_train")
+    math_train, _ = build_math_cot_examples(args.cot_train, seed=args.seed, prefix="math_cot_train")
     math_val, _ = build_math_cot_examples(args.cot_val, seed=args.seed + 101, prefix="math_cot_val")
-    grpo_rows = grpo_all[: args.grpo_count]
+    # Independent seed so GRPO trains on unseen oxide assays rather than memorized SFT prompts
+    _, grpo_rows = build_math_cot_examples(args.grpo_count, seed=args.seed + 202, prefix="unseen")
 
     identity_records = build_identity_records()
-    identity_train = identity_records * args.identity_repeat
+    identity_train: list[dict[str, Any]] = []
+    for rep in range(1, args.identity_repeat + 1):
+        for rec in identity_records:
+            copy = dict(rec)
+            copy["id"] = f"{rec['id']}_r{rep}"
+            identity_train.append(copy)
 
     v5_train_path = args.data_dir / "sft_v5_train.jsonl"
     v5_val_path = args.data_dir / "sft_v5_val.jsonl"
-    v5_train = [_maybe_drop_system(r, rng, args.drop_system_prob) for r in _read_jsonl(v5_train_path)]
-    v5_val = [_maybe_drop_system(r, rng, args.drop_system_prob) for r in _read_jsonl(v5_val_path)]
+    v5_train = [
+        _maybe_drop_system(r, rng, args.drop_system_prob)
+        for r in _read_jsonl(v5_train_path)
+        if not _is_conflicting_v5_persona(r)
+    ]
+    v5_val = [
+        _maybe_drop_system(r, rng, args.drop_system_prob)
+        for r in _read_jsonl(v5_val_path)
+        if not _is_conflicting_v5_persona(r)
+    ]
 
     v6_train = v5_train + math_train + identity_train
     rng.shuffle(v6_train)
     v6_val = v5_val + math_val
 
+    _write_jsonl(args.data_dir / "identity_sft.jsonl", identity_records)
     _write_jsonl(args.data_dir / "math_cot_sft.jsonl", math_train)
     _write_jsonl(args.data_dir / "sft_v6_train.jsonl", v6_train)
     _write_jsonl(args.data_dir / "sft_v6_val.jsonl", v6_val)
