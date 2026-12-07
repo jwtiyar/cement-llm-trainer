@@ -143,6 +143,7 @@ def test_grpo_rewards_accurate_with_and_without_summary():
     "nb_name",
     [
         "train_kaggle_v6_qwen3_8b.ipynb",
+        "train_kaggle_v6_qwen25_7b.ipynb",
         "train_kaggle_v6_grpo_gguf.ipynb",
     ],
 )
