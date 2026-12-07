@@ -134,6 +134,7 @@ def test_standards_lookup_and_synthetic_rag_filtering():
 def test_eval_code_checks_pass_and_fail():
     from eval_code_checks import (
         check_astm_c150_c3a,
+        check_bogue_c3a_and_c2s_formula,
         check_en_197_1_clinker,
         check_free_lime_direction,
         check_no_negative_bogue_on_valid,
@@ -152,3 +153,7 @@ def test_eval_code_checks_pass_and_fail():
 
     assert check_free_lime_direction("Low BZ temp caused under-burning; raise fuel and BZ temp.")["pass"] is True
     assert check_free_lime_direction("Lower BZ temp indicates over-burned condition; reduce fuel.")["pass"] is False
+
+    assert check_bogue_c3a_and_c2s_formula("C2S = 2.867*21 - 0.7544*67.14 = 9.56%\nC3A = 2.650*5 - 1.692*3 = 8.17%")["pass"] is True
+    assert check_bogue_c3a_and_c2s_formula("C3A = 1.692*5 - 1.379*3 = 4.32%")["pass"] is False
+    assert check_bogue_c3a_and_c2s_formula("C2S = 2.867*21 = 60.21%")["pass"] is False

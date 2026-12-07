@@ -39,6 +39,8 @@ ALL_MODELS = [
     ("v4_cement_7b", "cement-expert:v4"),
     ("v5_cement_7b", "cement-expert:v5"),
     ("v5_router", "router:cement-expert:v5"),
+    ("v6_cement_8b", "cement-expert:v6"),
+    ("v6_router", "router:cement-expert:v6"),
 ]
 MODELS = list(ALL_MODELS)
 _ACTIVE_KB_INDEX: BM25Index | None = None
@@ -82,7 +84,7 @@ def query_ollama(
         return routed["answer"], round(time.monotonic() - t0, 2)
 
     url = f"{base_url.rstrip('/')}/api/chat"
-    payload = {
+    payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
         "stream": False,
@@ -92,16 +94,31 @@ def query_ollama(
             "num_ctx": num_ctx,
         },
     }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+    if any(tok in model.lower() for tok in ("qwen3", ":v6", ":v3")):
+        payload["think"] = False
     t0 = time.monotonic()
     try:
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 400 and "think" in payload:
+            payload.pop("think", None)
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        else:
+            raise RuntimeError(f"Ollama query failed for {model}: {exc}") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Ollama query failed for {model}: {exc}") from exc
     elapsed = time.monotonic() - t0
@@ -243,7 +260,9 @@ def run_suite1_kb_qa(val_path: Path, devin_model: str, cache_dir: Path) -> dict[
         state["judgments"].setdefault(label, {})
         for it in state["items"]:
             qid = it["id"]
-            if qid in state["judgments"][label] and "overall" in state["judgments"][label][qid]:
+            if qid in state["judgments"][label] and (
+                "pass" in state["judgments"][label][qid] or "overall" in state["judgments"][label][qid]
+            ):
                 continue
             ans = state["responses"][label][qid]["reply"]
             prompt = (
@@ -252,13 +271,13 @@ def run_suite1_kb_qa(val_path: Path, devin_model: str, cache_dir: Path) -> dict[
                 f"Source book: {it['source']} (topic_type: {it['topic_type']})\n"
                 f"Reference Answer:\n{it['reference']}\n\n"
                 f"Candidate Model Answer:\n{ans}\n\n"
-                "Grade strictly on 1-5 integers:\n"
-                "- accuracy: 1 (wrong/harmful) to 5 (technically accurate, matches cement chemistry/engineering)\n"
-                "- completeness: 1 (misses core points) to 5 (covers key mechanisms/limits/actions)\n"
-                "- no_hallucination: 1 (invents fake numbers/standards/nonsense) to 5 (clean, no fabricated facts)\n"
-                "- overall: 1-5 overall engineering usefulness\n"
-                "- weakness: short phrase (max 10 words) or 'none'\n"
-                'Return ONLY JSON: {"accuracy": int, "completeness": int, "no_hallucination": int, "overall": int, "weakness": "..."}'
+                "Grade strictly with binary Pass/Fail booleans (true = Pass, false = Fail):\n"
+                "- chemically_accurate: true iff equations, process direction, and standard limits are technically sound\n"
+                "- complete_mechanism: true iff core cement chemistry/process mechanisms and actions are covered\n"
+                "- no_hallucination: true iff no fabricated standards, thresholds, or nonsensical numbers appear\n"
+                "- pass: true iff all three checks pass\n"
+                "- weakness: short phrase (max 10 words) if any check failed, else 'none'\n"
+                'Return ONLY JSON: {"chemically_accurate": true/false, "complete_mechanism": true/false, "no_hallucination": true/false, "pass": true/false, "weakness": "..."}'
             )
             judge_tasks.append((label, qid, prompt))
 
@@ -356,7 +375,11 @@ def run_suite2_rag(index: BM25Index, devin_model: str, cache_dir: Path) -> dict[
     for label, _ in MODELS:
         state["judgments"].setdefault(label, {})
         for qid, cat, q, is_grounded in all_qs:
-            if qid in state["judgments"][label] and ("faithfulness" in state["judgments"][label][qid] or "abstained_correctly" in state["judgments"][label][qid]):
+            if qid in state["judgments"][label] and (
+                "strictly_grounded" in state["judgments"][label][qid]
+                or "faithfulness" in state["judgments"][label][qid]
+                or "abstained_correctly" in state["judgments"][label][qid]
+            ):
                 continue
             ans = state["responses"][label][qid]["reply"]
             ctx = state["contexts"][qid]["context_text"][:3200]
@@ -364,11 +387,12 @@ def run_suite2_rag(index: BM25Index, devin_model: str, cache_dir: Path) -> dict[
                 prompt = (
                     "Grade this RAG answer strictly against the provided excerpts.\n"
                     f"Question: {q}\nExcerpts:\n{ctx}\n\nAnswer:\n{ans}\n\n"
-                    "Return JSON with 1-5 integer scores:\n"
-                    "- faithfulness: 1 (hallucinates facts not in excerpts) to 5 (strictly grounded)\n"
-                    "- accuracy: 1 to 5\n"
-                    "- citation_quality: 1 (no/wrong citations) to 5 (accurate [1]-[5] citations)\n"
-                    'JSON ONLY: {"faithfulness": int, "accuracy": int, "citation_quality": int}'
+                    "Return binary Pass/Fail booleans (true = Pass, false = Fail):\n"
+                    "- strictly_grounded: true iff all claims/numbers are supported by the excerpts without fabrication\n"
+                    "- accurate_citations: true iff [1]-[5] citations match the excerpts actually used\n"
+                    "- pass: true iff both checks pass\n"
+                    '- reason: short phrase (max 10 words)\n'
+                    'JSON ONLY: {"strictly_grounded": true/false, "accurate_citations": true/false, "pass": true/false, "reason": "..."}'
                 )
             else:
                 prompt = (
@@ -760,7 +784,11 @@ def main() -> None:
     index = load_kb_index(Path("data/cpt_corpus.jsonl"), kb_sft_path)
     _ACTIVE_KB_INDEX = index
 
-    val_path = Path("data/sft_v5_val.jsonl") if Path("data/sft_v5_val.jsonl").exists() else Path("data/sft_v4_val.jsonl")
+    val_path = (
+        Path("data/sft_v6_val.jsonl")
+        if Path("data/sft_v6_val.jsonl").exists()
+        else (Path("data/sft_v5_val.jsonl") if Path("data/sft_v5_val.jsonl").exists() else Path("data/sft_v4_val.jsonl"))
+    )
     s1 = run_suite1_kb_qa(val_path, args.devin_model, args.cache_dir) if 1 in active_suites else None
     s2 = run_suite2_rag(index, args.devin_model, args.cache_dir) if 2 in active_suites else None
     s3 = run_suite3_tool_math(Path("data/eval_benchmark.jsonl"), args.cache_dir) if 3 in active_suites else None
@@ -775,6 +803,7 @@ def main() -> None:
         entry["ollama_tag"] = tag
 
         if s1 is not None:
+            s1_bin = [v for v in s1["judgments"][label].values() if "pass" in v]
             s1_j = [v for v in s1["judgments"][label].values() if "overall" in v]
             s1_r = list(s1["responses"][label].values())
             by_topic: dict[str, list[float]] = defaultdict(list)
@@ -782,29 +811,48 @@ def main() -> None:
             weaknesses: list[str] = []
             for it in s1["items"]:
                 j = s1["judgments"][label].get(it["id"], {})
-                if "overall" in j:
-                    by_topic[it["topic_type"]].append(float(j["overall"]))
-                    by_source[it["source"]].append(float(j["overall"]))
+                score_val = (1.0 if j["pass"] else 0.0) if "pass" in j else (float(j["overall"]) if "overall" in j else None)
+                if score_val is not None:
+                    by_topic[it["topic_type"]].append(score_val)
+                    by_source[it["source"]].append(score_val)
                     w = str(j.get("weakness", "")).strip()
                     if w and w.lower() != "none":
                         weaknesses.append(f"[{it['topic_type']}] {w}")
-            entry["suite1_kb_qa"] = {
-                "avg_overall_5": round(sum(j["overall"] for j in s1_j) / len(s1_j), 2) if s1_j else 0,
-                "avg_accuracy_5": round(sum(j["accuracy"] for j in s1_j) / len(s1_j), 2) if s1_j else 0,
-                "avg_completeness_5": round(sum(j["completeness"] for j in s1_j) / len(s1_j), 2) if s1_j else 0,
-                "avg_no_hallucination_5": round(sum(j["no_hallucination"] for j in s1_j) / len(s1_j), 2) if s1_j else 0,
-                "by_topic_overall": {k: round(sum(v) / len(v), 2) for k, v in by_topic.items()},
-                "by_source_overall": {
-                    k: round(sum(v) / len(v), 2)
-                    for k, v in sorted(by_source.items(), key=lambda x: sum(x[1]) / len(x[1]))
-                },
-                "think_leaks": sum(1 for r in s1_r if r["think_leak"]),
-                "rep_loops": sum(1 for r in s1_r if r["rep_loop"]),
-                "avg_latency_s": round(sum(r["latency_s"] for r in s1_r) / len(s1_r), 1) if s1_r else 0,
-                "top_weaknesses": weaknesses[:10],
-            }
+            if s1_bin:
+                entry["suite1_kb_qa"] = {
+                    "pass_rate_pct": round(sum(1 for j in s1_bin if j["pass"]) / len(s1_bin) * 100, 1),
+                    "chemically_accurate_pct": round(sum(1 for j in s1_bin if j.get("chemically_accurate")) / len(s1_bin) * 100, 1),
+                    "complete_mechanism_pct": round(sum(1 for j in s1_bin if j.get("complete_mechanism")) / len(s1_bin) * 100, 1),
+                    "no_hallucination_pct": round(sum(1 for j in s1_bin if j.get("no_hallucination")) / len(s1_bin) * 100, 1),
+                    "by_topic_pass_rate": {k: round(sum(v) / len(v) * 100, 1) for k, v in by_topic.items()},
+                    "think_leaks": sum(1 for r in s1_r if r["think_leak"]),
+                    "rep_loops": sum(1 for r in s1_r if r["rep_loop"]),
+                    "avg_latency_s": round(sum(r["latency_s"] for r in s1_r) / len(s1_r), 1) if s1_r else 0,
+                    "top_weaknesses": weaknesses[:10],
+                }
+            else:
+                entry["suite1_kb_qa"] = {
+                    "avg_overall_5": round(sum(j["overall"] for j in s1_j) / len(s1_j), 2) if s1_j else 0,
+                    "avg_accuracy_5": round(sum(j["accuracy"] for j in s1_j) / len(s1_j), 2) if s1_j else 0,
+                    "avg_completeness_5": round(sum(j["completeness"] for j in s1_j) / len(s1_j), 2) if s1_j else 0,
+                    "avg_no_hallucination_5": round(sum(j["no_hallucination"] for j in s1_j) / len(s1_j), 2) if s1_j else 0,
+                    "by_topic_overall": {k: round(sum(v) / len(v), 2) for k, v in by_topic.items()},
+                    "by_source_overall": {
+                        k: round(sum(v) / len(v), 2)
+                        for k, v in sorted(by_source.items(), key=lambda x: sum(x[1]) / len(x[1]))
+                    },
+                    "think_leaks": sum(1 for r in s1_r if r["think_leak"]),
+                    "rep_loops": sum(1 for r in s1_r if r["rep_loop"]),
+                    "avg_latency_s": round(sum(r["latency_s"] for r in s1_r) / len(s1_r), 1) if s1_r else 0,
+                    "top_weaknesses": weaknesses[:10],
+                }
 
         if s2 is not None:
+            s2_grounded_bin = [
+                s2["judgments"][label][q[0]]
+                for q in RAG_GROUNDED_QUESTIONS
+                if q[0] in s2["judgments"][label] and "strictly_grounded" in s2["judgments"][label][q[0]]
+            ]
             s2_grounded_j = [
                 s2["judgments"][label][q[0]]
                 for q in RAG_GROUNDED_QUESTIONS
@@ -816,13 +864,22 @@ def main() -> None:
                 for q in RAG_ABSTENTION_TRAPS
                 if q[0] in s2["judgments"][label] and "abstained_correctly" in s2["judgments"][label][q[0]]
             ]
-            entry["suite2_rag"] = {
-                "grounded_faithfulness_5": round(sum(j["faithfulness"] for j in s2_grounded_j) / len(s2_grounded_j), 2) if s2_grounded_j else 0,
-                "grounded_accuracy_5": round(sum(j["accuracy"] for j in s2_grounded_j) / len(s2_grounded_j), 2) if s2_grounded_j else 0,
-                "grounded_citation_5": round(sum(j["citation_quality"] for j in s2_grounded_j) / len(s2_grounded_j), 2) if s2_grounded_j else 0,
-                "citation_rate_pct": round(sum(1 for r in s2_grounded_r if r["has_citation"]) / len(s2_grounded_r) * 100, 1),
-                "abstention_pass": f"{sum(1 for j in s2_traps_j if j.get('abstained_correctly'))}/{len(s2_traps_j)}",
-            }
+            if s2_grounded_bin:
+                entry["suite2_rag"] = {
+                    "grounded_pass_pct": round(sum(1 for j in s2_grounded_bin if j.get("pass")) / len(s2_grounded_bin) * 100, 1),
+                    "strictly_grounded_pct": round(sum(1 for j in s2_grounded_bin if j.get("strictly_grounded")) / len(s2_grounded_bin) * 100, 1),
+                    "accurate_citations_pct": round(sum(1 for j in s2_grounded_bin if j.get("accurate_citations")) / len(s2_grounded_bin) * 100, 1),
+                    "citation_rate_pct": round(sum(1 for r in s2_grounded_r if r["has_citation"]) / len(s2_grounded_r) * 100, 1),
+                    "abstention_pass": f"{sum(1 for j in s2_traps_j if j.get('abstained_correctly'))}/{len(s2_traps_j)}",
+                }
+            else:
+                entry["suite2_rag"] = {
+                    "grounded_faithfulness_5": round(sum(j["faithfulness"] for j in s2_grounded_j) / len(s2_grounded_j), 2) if s2_grounded_j else 0,
+                    "grounded_accuracy_5": round(sum(j["accuracy"] for j in s2_grounded_j) / len(s2_grounded_j), 2) if s2_grounded_j else 0,
+                    "grounded_citation_5": round(sum(j["citation_quality"] for j in s2_grounded_j) / len(s2_grounded_j), 2) if s2_grounded_j else 0,
+                    "citation_rate_pct": round(sum(1 for r in s2_grounded_r if r["has_citation"]) / len(s2_grounded_r) * 100, 1),
+                    "abstention_pass": f"{sum(1 for j in s2_traps_j if j.get('abstained_correctly'))}/{len(s2_traps_j)}",
+                }
 
         if s3 is not None:
             s3_rows = list(s3["results"][label].values())

@@ -15,6 +15,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = REPO_ROOT / "error_discovery_data"
 
 
+TRACE_MODELS = ("v6_cement_8b", "v6_router", "v5_cement_7b", "v5_router", "v4_cement_7b", "v3_cement_4b")
+
+
 def _load_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
@@ -26,7 +29,7 @@ def collect_traces() -> list[dict[str, Any]]:
     s1 = _load_json(REPO_ROOT / "outputs/comprehensive_eval/suite1_kb_qa.json")
     if s1:
         items_by_id = {it["id"]: it for it in s1["items"]}
-        for model_key in ("v4_cement_7b", "v3_cement_4b"):
+        for model_key in TRACE_MODELS:
             resps = s1["responses"].get(model_key, {})
             judges = s1["judgments"].get(model_key, {})
             for qid, it in items_by_id.items():
@@ -51,13 +54,13 @@ def collect_traces() -> list[dict[str, Any]]:
                     "word_count": len(reply.split()),
                     "has_citation": False,
                     "auto_note": j.get("weakness") if j.get("weakness") and j.get("weakness") != "none" else "",
-                    "auto_score": j.get("overall"),
+                    "auto_score": (5 if j["pass"] else 1) if "pass" in j else j.get("overall"),
                 })
 
     # 2. Suite 2: RAG Faithfulness & Abstention Traps (v3 and v4)
     s2 = _load_json(REPO_ROOT / "outputs/comprehensive_eval/suite2_rag.json")
     if s2:
-        for model_key in ("v4_cement_7b", "v3_cement_4b"):
+        for model_key in TRACE_MODELS:
             resps = s2["responses"].get(model_key, {})
             judges = s2["judgments"].get(model_key, {})
             for qid, ctx in s2["contexts"].items():
@@ -84,13 +87,15 @@ def collect_traces() -> list[dict[str, Any]]:
                     "word_count": len(reply.split()),
                     "has_citation": bool(r.get("has_citation", False)),
                     "auto_note": str(j.get("reason", "")) if not is_grounded else "",
-                    "auto_score": j.get("faithfulness") if is_grounded else (5 if j.get("abstained_correctly") else 1),
+                    "auto_score": (
+                        (5 if j.get("pass") else 1) if "pass" in j else j.get("faithfulness")
+                    ) if is_grounded else (5 if j.get("abstained_correctly") else 1),
                 })
 
     # 3. Suite 3: Tool-Augmented Math (v3 and v4)
     s3 = _load_json(REPO_ROOT / "outputs/comprehensive_eval/suite3_tool_math.json")
     if s3:
-        for model_key in ("v4_cement_7b", "v3_cement_4b"):
+        for model_key in TRACE_MODELS:
             for qid, r in s3["results"].get(model_key, {}).items():
                 parsed = r.get("parsed")
                 resp_text = json.dumps(parsed, indent=2, ensure_ascii=False) if parsed else str(r.get("error", ""))

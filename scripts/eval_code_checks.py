@@ -68,3 +68,22 @@ def check_free_lime_direction(text: str) -> dict[str, Any]:
     if re.search(r"reduce\s+(the\s+)?fuel(\s+rate)?|decrease\s+(the\s+)?fuel", low):
         return {"pass": False, "reason": "Inverted action: recommended reducing fuel when BZ temp dropped."}
     return {"pass": True, "reason": "Kiln burning-zone direction is physically consistent."}
+
+
+def check_bogue_c3a_and_c2s_formula(text: str) -> dict[str, Any]:
+    """Catch Bogue C3A coefficient swaps (1.692*Al2O3) and dropped -0.7544*C3S in C2S formulas."""
+    c3a_line = re.search(r"\bC3A\b[^\n]{0,80}=[^\n]+", text, flags=re.IGNORECASE)
+    if c3a_line and re.search(r"1\.692\s*\*", c3a_line.group(0)) and not re.search(r"2\.650?\s*\*", c3a_line.group(0)):
+        return {
+            "pass": False,
+            "reason": "C3A formula coefficient swap: used 1.692*Al2O3 instead of 2.650*Al2O3 - 1.692*Fe2O3.",
+        }
+
+    c2s_line = re.search(r"\bC2S\b[^\n]{0,80}=[^\n]+", text, flags=re.IGNORECASE)
+    if c2s_line and re.search(r"2\.867\s*\*", c2s_line.group(0)) and not re.search(r"0\.754\d*\s*\*", c2s_line.group(0)):
+        return {
+            "pass": False,
+            "reason": "C2S formula truncated: used 2.867*SiO2 without subtracting 0.7544*C3S.",
+        }
+
+    return {"pass": True, "reason": "Bogue C3A/C2S formula coefficients are valid."}

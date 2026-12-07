@@ -28,7 +28,7 @@ def query_ollama(
 ) -> str:
     """Send a chat request to Ollama's /api/chat endpoint using stdlib urllib."""
     url = f"{base_url.rstrip('/')}/api/chat"
-    payload = {
+    payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
         "stream": False,
@@ -38,15 +38,30 @@ def query_ollama(
             "num_predict": num_predict,
         },
     }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+    if any(tok in model.lower() for tok in ("qwen3", ":v6", ":v3")):
+        payload["think"] = False
     try:
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 400 and "think" in payload:
+            payload.pop("think", None)
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        else:
+            raise RuntimeError(f"Failed to query Ollama at {url}: {exc}") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Failed to query Ollama at {url}: {exc}") from exc
     return str(data.get("message", {}).get("content", ""))
