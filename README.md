@@ -2,10 +2,10 @@
 
 > **Note:** This is a personal **training and fine-tuning hobby project** exploring how far a compact, locally runnable **7B–8B** open-weight model can go in cement engineering when paired with deterministic chemistry and retrieval tools.
 
-End-to-end toolkit for building math-verified cement engineering datasets, fine-tuning open-weight **7B–8B** LLMs (`Qwen3-8B` v6 SFT + GRPO, `Qwen2.5-7B-Instruct` v4/v5/v6-qwen25 via **Unsloth 4-bit QLoRA + TRL/PEFT + GGUF `Q4_K_M`** for **Ollama**), and routing queries through deterministic `physics.py` chemistry, verified ASTM/BS EN standard tables, and BM25 textbook RAG.
+End-to-end toolkit for building math-verified cement engineering datasets, fine-tuning open-weight **8B** LLMs (**`Qwen3-8B` v6** via **2-stage Unsloth 4-bit QLoRA SFT + GRPO + GGUF `Q4_K_M`** for **Ollama**), and routing queries through deterministic `physics.py` chemistry, verified ASTM/BS EN standard tables, and BM25 textbook RAG.
 
-- **Ollama Registry:** [`jwtiyar/cement-expert:v6`](https://ollama.com/jwtiyar/cement-expert) (`Qwen3-8B`, `Q4_K_M`, `5.0 GB`)
-- **Hugging Face GGUF:** [`jwtiyar/cement-expert-v5-gguf`](https://huggingface.co/jwtiyar/cement-expert-v5-gguf) (`cement-expert-v6-qwen3-8b.Q4_K_M.gguf` + `cement-expert-v5.Q4_K_M.gguf`)
+- **Ollama Registry:** [`jwtiyar/cement-expert:v6`](https://ollama.com/jwtiyar/cement-expert:v6) (`Qwen3-8B`, `Q4_K_M`, `5.0 GB`)
+- **Hugging Face GGUF:** [`jwtiyar/cement-expert-v5-gguf`](https://huggingface.co/jwtiyar/cement-expert-v5-gguf) (`cement-expert-v6-qwen3-8b.Q4_K_M.gguf` + `Modelfile`)
 
 ## How `v6` (`Qwen3-8B`) Behaves & Where It Shines
 
@@ -78,20 +78,19 @@ cement-llm-trainer/
 │   ├── ask_rag.py                          # BM25 textbook/standards RAG CLI over 45 docs
 │   ├── cement_router.py                    # Unified router: physics.py + STANDARDS_TABLE + BM25 RAG + Ollama
 │   ├── eval_model.py                       # Held-out Ollama benchmark evaluator (supports --router)
-│   ├── eval_comprehensive.py               # 5-suite benchmark (base, v3, v4, v5, v5_router)
+│   ├── eval_comprehensive.py               # 5-suite benchmark (v6_cement_8b, v6_router, v6_qwen25_7b, v5, v4)
 │   ├── eval_code_checks.py                 # Deterministic binary Pass/Fail checks for known failure modes
 │   ├── build_error_discovery_data.py       # KMeans + 2D PCA trace clustering & diverse sampling
 │   ├── error_discovery_server.py           # Zero-dependency HTTP server for Error Discovery UI
 │   └── scan_failure_modes.py               # Depth scanner across all traces for 6 failure modes
 ├── notebooks/
-│   ├── train_colab.ipynb                   # v1/v2 Colab/Kaggle QLoRA notebook
-│   ├── train_colab_v3_qwen3_4b.ipynb       # v3 Qwen3-4B notebook
-│   ├── train_colab_v4_qwen25_7b.ipynb      # v4 Qwen2.5-7B-Instruct notebook
-│   ├── train_colab_v5_qwen25_7b.ipynb      # v5 Qwen2.5-7B-Instruct notebook (Kaggle T4 x2 + GGUF)
+│   ├── train_kaggle_v6_qwen25_7b.ipynb     # v6 Kaggle T4 x2 Stage 1 SFT notebook
+│   ├── train_colab_v6_qwen25_7b.ipynb      # v6 Colab Stage 1 SFT + Stage 2 GRPO notebook
 │   └── export_v4_gguf_from_ckpt.ipynb      # Standalone GGUF Q4_K_M export helper
+├── docs/OLLAMA_README.md                   # Ready-to-paste Ollama registry README (v6)
 ├── review_ui/                              # Trace review web UI (`server.py`, `index.html`)
 ├── error_discovery_data/                   # Error Discovery UI (`index.html`), annotations, taxonomy
-└── tests/                                  # 15 pytest tests + UI smoke test (`smoke_review_ui.mjs`)
+└── tests/                                  # 23 pytest tests + UI smoke test (`smoke_review_ui.mjs`)
 ```
 
 ## 1. Quick Start (Local CPU)
@@ -128,7 +127,7 @@ For production plant queries, `scripts/cement_router.py` pairs `jwtiyar/cement-e
 .venv/bin/python scripts/cement_router.py --model jwtiyar/cement-expert:v6
 ```
 
-## 2. Corpus & Dataset Pipeline (v1 → v5)
+## 2. Corpus & Dataset Pipeline (`v6`)
 
 All `data/` files are gitignored (not included in the repo). To generate them from your own PDFs/manuals:
 - **Source PDFs:** Place your cement textbooks/standards in `cement_app/knowledge_base/` (or `data/new_docs/`).
@@ -157,12 +156,11 @@ All `data/` files are gitignored (not included in the repo). To generate them fr
 - **v5 SFT split**: `6,430` training examples (`data/sft_v5_train.jsonl`) and `715` validation examples (`data/sft_v5_val.jsonl`) with zero train/val/eval overlap, including `6,155` KB Q&A pairs and `146` targeted ASTM/BS EN standards & diagnostic examples.
 - **Held-out benchmark**: `data/eval_benchmark.jsonl` (`60` cases across clinker chemistry, raw-mix solving, and Lab-QC audits).
 
-## 3. GPU Training & Ollama Deployment
+## 3. GPU Training & Ollama Deployment (`v6`)
 
-- **v6 Notebooks (Kaggle `GPU T4 x2` / Colab):**
-  - `Qwen3-8B` (primary `v6`): 2-stage **SFT → GRPO** with deterministic `physics.py` chemistry rewards, exported to `cement-expert-v6-qwen3-8b.Q4_K_M.gguf` + `Modelfile`.
-  - `Qwen2.5-7B` (`v6-qwen25` comparison): `notebooks/train_kaggle_v6_qwen25_7b.ipynb` / `notebooks/train_colab_v6_qwen25_7b.ipynb`.
-- **v5 Notebook:** `notebooks/train_colab_v5_qwen25_7b.ipynb` (`unsloth/Qwen2.5-7B-Instruct-bnb-4bit`, `LORA_R = 32`, `SFT_EPOCHS = 3`).
+- **v6 Training (Kaggle `GPU T4 x2` / Colab):**
+  - `Qwen3-8B` (**primary `v6` release**): 2-stage **SFT → GRPO** with deterministic `physics.py` chemistry & format rewards, exported to `cement-expert-v6-qwen3-8b.Q4_K_M.gguf` + `Modelfile`.
+  - `Qwen2.5-7B` (`v6-qwen25` ablation): `notebooks/train_kaggle_v6_qwen25_7b.ipynb` / `notebooks/train_colab_v6_qwen25_7b.ipynb`.
 - **CLI (RunPod / Modal / SSH GPU box):**
 
 ```bash
@@ -176,27 +174,19 @@ Register the exported GGUF locally in Ollama:
 ollama create cement-expert:v6 -f Modelfile
 ```
 
-## Changelog (`v4` → `v5` → `v6`)
+## Changelog: What Improved Over `v5` → `v6`
 
-### `v6` (`Qwen3-8B`, `jwtiyar/cement-expert:v6`) — Latest
-- **Model & training upgrade:** Upgraded base model from `Qwen2.5-7B-Instruct` to **`Qwen3-8B`** using a **2-stage SFT → GRPO** pipeline on Kaggle `GPU T4 x2` with deterministic `physics.py` chemistry & format rewards.
-- **Lab-QC anomaly detection improved (`Suite 4`):** Accuracy rose from **`72.0%` (`F1 0.811`) in `v5` → `76.0%` (`F1 0.842`, `TPR 0.889`, `0` unclear) in `v6`** (+4.0 pts accuracy, +0.031 F1).
-- **Stability & adversarial safety improved (`Suite 5`):** Rose from **`6/8` in `v5` → `8/8` in `v6`** (`0` `<think>` leaks, `0` repetition loops, `3/3` JSON schema, `3/3` adversarial, `2/2` long-context).
+`v5` has been retired and replaced by **`v6` (`Qwen3-8B`, `jwtiyar/cement-expert:v6`)**. Here is what changed and improved over `v5`:
+
+- **Base model & RL upgrade:** Upgraded from `Qwen2.5-7B-Instruct` SFT (`v5`) to **`Qwen3-8B`** trained with a **2-stage SFT → GRPO** pipeline on Kaggle `GPU T4 x2` using deterministic `physics.py` chemistry & format rewards.
+- **Lab-QC anomaly detection (`Suite 4`):** Improved from **`72.0%` (`F1 0.811`) in `v5` → `76.0%` (`F1 0.842`, `TPR 0.889`, `0` unclear) in `v6`** (+4.0 pts accuracy, +0.031 F1).
+- **Stability & adversarial safety (`Suite 5`):** Improved from **`6/8` in `v5` → `8/8` in `v6`** (`0` `<think>` leaks, `0` repetition loops, `3/3` JSON schema, `3/3` adversarial, `2/2` long-context).
 - **Tool-augmented math (`Suite 3`) & router upgrades:**
   - Added `"think": false` guard for Ollama `0.40+` Qwen3 thinking parser in `cement_router.py`, `eval_model.py`, and `eval_comprehensive.py`.
-  - Added Ollama constrained JSON decoding (`"format": "json"`), `num_predict=1024`, and compact single-line JSON prompts for `rawmix_solve` — raising `v6` Suite 3 from `75%` → **`100%` valid JSON (`20/20`)**, `71.1%` → **`92.8%` exact field accuracy (`167/180`)**, and `13/20` → **`16/20` exact all-pass** (surpassing `v5`'s `15/20` exact all-pass).
+  - Added Ollama constrained JSON decoding (`"format": "json"`), `num_predict=1024`, and compact single-line JSON prompts for `rawmix_solve` — bringing `v6` to **`100%` valid JSON (`20/20`)**, **`92.8%` exact field accuracy (`167/180`)**, and **`16/20` exact all-pass** (surpassing `v5`'s `15/20` exact all-pass).
   - Capped RAG context to 2 hits (`<= 2000` chars) when `physics.py` output is present and increased `num_ctx=8192` in `cement_router.py`.
 - **Router KB Q&A (`v6_router`):** Achieved **`91.7%` strict binary pass (`22/24`)**, **`100%` chemical accuracy**, and **`100%` no-hallucination** on held-out textbook/standards Q&A.
-- **Eval pipeline hardening:** Converted Suite 1 & Suite 2 judges from 1–5 Likert scores to strict binary Pass/Fail, added `check_bogue_c3a_and_c2s_formula` to `scripts/eval_code_checks.py` (`23` passing unit tests), and benchmarked `v6-qwen25` (`Qwen2.5-7B`) side-by-side (`v6` Qwen3-8B won on Lab-QC `76%` vs `60%`, Tool-Math `92.8%` vs `82.2%`, and ASTM C150 standards).
-
-### `v5` (`Qwen2.5-7B-Instruct`, `jwtiyar/cement-expert:v5`)
-- Added targeted ASTM C150 / C595 / C1157 & BS EN 197-1 standards SFT pairs (`6,430` train / `715` val).
-- Introduced `scripts/cement_router.py` (`physics.py` + `STANDARDS_TABLE` + BM25 RAG) and Error Discovery UI.
-- Reached `96.1%` field accuracy (`15/20` exact) on Suite 3, `72.0%` (`F1 0.811`) on Suite 4, `4/4` RAG abstention, and `6/8` on Suite 5.
-
-### `v4` (`Qwen2.5-7B-Instruct`)
-- First 7B QLoRA model trained on clean textbook/standards corpus + deterministic `physics.py` synthetic data.
-- Reached `93.9%` (`13/20` exact) on Suite 3, `76.0%` (`F1 0.872`) on Suite 4, `3/4` RAG abstention, and `8/8` on Suite 5.
+- **Eval pipeline hardening:** Converted Suite 1 & Suite 2 judges from 1–5 Likert scores to strict binary Pass/Fail, added `check_bogue_c3a_and_c2s_formula` to `scripts/eval_code_checks.py` (`23` passing unit tests), and validated `v6` (`Qwen3-8B`) against a `v6-qwen25` (`Qwen2.5-7B`) ablation (`Qwen3-8B` won on Lab-QC `76%` vs `60%`, Tool-Math `92.8%` vs `82.2%`, and ASTM C150 standards).
 
 ## 4. 5-Suite Benchmark Results
 
@@ -211,16 +201,6 @@ Evaluated via `scripts/eval_comprehensive.py` across held-out KB Q&A (`Suite 1`,
 | **Suite 5 — Stability & Adversarial** | **`8 / 8`** | `6 / 8` (`0` leaks) | **`8 / 8`** (`0` leaks) | **`8 / 8`** (`0` leaks, `0` loops) | **`8 / 8`** (`0` leaks) |
 
 *(Suite 1 & Suite 2 were upgraded from 1–5 Likert rubrics to strict binary Pass/Fail judges for `v6`.)*
-
-### Live Process-Troubleshooting Spotcheck (False Set vs. Flash Set)
-
-Tested on a non-calculation OPC false-set symptom prompt (rapid stiffening in 10 min, no heat, reversible on remixing):
-
-| Model | Diagnosis | Notes |
-| :--- | :--- | :--- |
-| **`cement-expert:v5` (standalone `.gguf`)** | ❌ Misdiagnosed as flash set | Offline 7B without RAG |
-| **`cement_router.py` + `cement-expert:v5`** | ✅ **Correct** (false set, `105 °C` gypsum dehydration) | Concise, **textbook-cited** (Duda), 100% local |
-| **`deepseek-v4.1-flash-free` / `mimo-v2.6-flash-free`** | ✅ **Correct** (false set, hemihydrate) | Detailed cooler/mill triggers & lab checks (cloud) |
 
 Run benchmarks and deterministic code checks:
 
@@ -249,6 +229,6 @@ The 125-trace depth scan (`outputs/depth_scan_report.json`) surfaced **6 confirm
 
 ## License & Disclaimer
 
-- **License:** [Apache-2.0](LICENSE) (matching the base `Qwen2.5-7B-Instruct` model).
+- **License:** [Apache-2.0](LICENSE) (matching the base `Qwen3-8B` model).
 - **Engineering Disclaimer:** This is an experimental hobby project. Model outputs are not a substitute for certified laboratory testing, ASTM/BS EN compliance sign-off, or professional plant engineering judgment.
 - **Copyright Notice:** No copyrighted textbooks, standards PDFs, or proprietary plant datasets are distributed in this repository or in the published GGUF weights.
