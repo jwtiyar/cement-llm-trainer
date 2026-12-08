@@ -4,7 +4,7 @@ Compact, locally runnable **8B** open-weight LLM (`Qwen3-8B`, GGUF `Q4_K_M`, `5.
 
 - **Ollama Tag:** `jwtiyar/cement-expert:v6` (`Qwen3-8B`, `Q4_K_M`, `5.0 GB`)
 - **GitHub (Code, Router & Benchmarks):** https://github.com/jwtiyar/cement-llm-trainer
-- **Hugging Face (GGUF Weights):** https://huggingface.co/jwtiyar/cement-expert-v5-gguf (`cement-expert-v6-qwen3-8b.Q4_K_M.gguf`)
+- **Hugging Face (GGUF Weights):** https://huggingface.co/jwtiyar/cement-expert-v6-gguf (`cement-expert-v6-qwen3-8b.Q4_K_M.gguf`)
 
 ## Quick Start
 

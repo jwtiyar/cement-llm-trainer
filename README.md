@@ -5,7 +5,7 @@
 End-to-end toolkit for building math-verified cement engineering datasets, fine-tuning open-weight **8B** LLMs (**`Qwen3-8B` v6** via **2-stage Unsloth 4-bit QLoRA SFT + GRPO + GGUF `Q4_K_M`** for **Ollama**), and routing queries through deterministic `physics.py` chemistry, verified ASTM/BS EN standard tables, and BM25 textbook RAG.
 
 - **Ollama Registry:** [`jwtiyar/cement-expert:v6`](https://ollama.com/jwtiyar/cement-expert:v6) (`Qwen3-8B`, `Q4_K_M`, `5.0 GB`)
-- **Hugging Face GGUF:** [`jwtiyar/cement-expert-v5-gguf`](https://huggingface.co/jwtiyar/cement-expert-v5-gguf) (`cement-expert-v6-qwen3-8b.Q4_K_M.gguf` + `Modelfile`)
+- **Hugging Face GGUF:** [`jwtiyar/cement-expert-v6-gguf`](https://huggingface.co/jwtiyar/cement-expert-v6-gguf) (`cement-expert-v6-qwen3-8b.Q4_K_M.gguf` + `Modelfile`)
 
 ## How `v6` (`Qwen3-8B`) Behaves & Where It Shines
 
@@ -103,7 +103,7 @@ uv pip install --python .venv/bin/python -r requirements-local.txt -e .
 
 ### Pull `v6` & Run the Unified Cement Router (`cement_router.py`)
 
-Pull `v6` from Ollama (or download `cement-expert-v6-qwen3-8b.Q4_K_M.gguf` from [`jwtiyar/cement-expert-v5-gguf`](https://huggingface.co/jwtiyar/cement-expert-v5-gguf)):
+Pull `v6` from Ollama (or download `cement-expert-v6-qwen3-8b.Q4_K_M.gguf` from [`jwtiyar/cement-expert-v6-gguf`](https://huggingface.co/jwtiyar/cement-expert-v6-gguf)):
 
 ```bash
 ollama pull jwtiyar/cement-expert:v6
