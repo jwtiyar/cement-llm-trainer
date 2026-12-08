@@ -577,6 +577,7 @@ def run_suite3_tool_math(bench_path: Path, cache_dir: Path) -> dict[str, Any]:
             if i % 5 == 0 or i == len(cases):
                 print(f"  [Suite 3] {label}: {i}/{len(cases)} done", flush=True)
                 cache_file.write_text(json.dumps(state, indent=2, ensure_ascii=False))
+        cache_file.write_text(json.dumps(state, indent=2, ensure_ascii=False))
 
     return state
 

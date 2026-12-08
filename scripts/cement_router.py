@@ -263,6 +263,11 @@ def lookup_standards_for_query(question: str) -> dict[str, Any] | None:
     return matched or None
 
 
+def _has_inline_excerpts(question: str) -> bool:
+    """Return True if the user already supplied numbered reference excerpts ([1], [2], ...)."""
+    return bool(re.search(r"(?m)^\s*\[1\]\s+", question) and re.search(r"(?m)^\s*\[2\]\s+", question))
+
+
 def route_query(
     index: BM25Index,
     question: str,
@@ -273,54 +278,70 @@ def route_query(
     timeout: int = 600,
 ) -> dict[str, Any]:
     """Execute physics.py + verified standards lookup + BM25 RAG + cement-expert synthesis."""
-    physics_out = run_physics_for_query(question, model=model, base_url=base_url, timeout=timeout)
-    standards_out = lookup_standards_for_query(question)
-    raw_hits = index.search(question, top_k=top_k * 2)
-    filtered_hits = [h for h in raw_hits if h.get("source") not in _SYNTHETIC_RAG_SOURCES]
-    effective_top_k = min(top_k, 2) if physics_out is not None else top_k
-    hits = (filtered_hits or raw_hits)[:effective_top_k]
+    inline_excerpts = _has_inline_excerpts(question)
+    physics_out = None if inline_excerpts else run_physics_for_query(question, model=model, base_url=base_url, timeout=timeout)
+    standards_out = None if inline_excerpts else lookup_standards_for_query(question)
 
-    context_blocks = [
-        f"[{i}] Source: {h['source']} ({h['kind']})\n{h['snippet']}"
-        for i, h in enumerate(hits, 1)
-    ]
-    rag_text = "\n\n---\n\n".join(context_blocks) if context_blocks else "(No matching excerpts found.)"
-    if physics_out is not None and len(rag_text) > 2000:
-        rag_text = rag_text[:2000] + "\n...[truncated]"
-
-    sections = []
-    if physics_out is not None:
-        sections.append(
-            "VERIFIED PHYSICS TOOL OUTPUT (computed deterministically by physics.py — "
-            "report these exact numbers and findings; do NOT recompute or contradict them):\n"
-            + json.dumps(physics_out, indent=2, ensure_ascii=False)
+    if inline_excerpts:
+        hits: list[dict[str, Any]] = []
+        system_msg = (
+            "You are a strict, evidence-grounded cement engineering assistant. "
+            "Answer ONLY using the numbered excerpts provided in the user prompt. "
+            "Cite supporting excerpt numbers inline like [1] or [2] for every factual claim. "
+            "Do NOT add outside facts, numbers, mechanisms, or limits not explicitly stated in the excerpts. "
+            "If the excerpts do not contain the answer, state clearly that the provided excerpts do not contain that information."
         )
-    if standards_out is not None:
-        sections.append(
-            "VERIFIED STANDARDS TABLE (exact limits from ASTM/BS EN specifications — "
-            "report these exact limits verbatim; do NOT guess or confuse table columns):\n"
-            + json.dumps(standards_out, indent=2, ensure_ascii=False)
-        )
-    sections.append(f"REFERENCE EXCERPTS FROM KNOWLEDGE BASE (cite as [1], [2], ...):\n{rag_text}")
-    sections.append(f"USER QUESTION:\n{question}")
+        user_content = question
+    else:
+        raw_hits = index.search(question, top_k=top_k * 2)
+        filtered_hits = [h for h in raw_hits if h.get("source") not in _SYNTHETIC_RAG_SOURCES]
+        effective_top_k = min(top_k, 2) if physics_out is not None else top_k
+        hits = (filtered_hits or raw_hits)[:effective_top_k]
 
-    system_msg = (
-        "You are a senior cement plant chemist and process engineer. "
-        "Use the VERIFIED PHYSICS TOOL OUTPUT verbatim for all numerical moduli, Bogue phases, "
-        "raw-mix proportions, and Lab-QC verdicts whenever provided. "
-        "Use the VERIFIED STANDARDS TABLE verbatim for ASTM/BS EN limits whenever provided. "
-        "For plant diagnostics and other concepts, ground your answer in the REFERENCE EXCERPTS "
-        "and cite source indices like [1]. Never invent standard limits not present in the excerpts."
-    )
+        context_blocks = [
+            f"[{i}] Source: {h['source']} ({h['kind']})\n{h['snippet']}"
+            for i, h in enumerate(hits, 1)
+        ]
+        rag_text = "\n\n---\n\n".join(context_blocks) if context_blocks else "(No matching excerpts found.)"
+        if physics_out is not None and len(rag_text) > 2000:
+            rag_text = rag_text[:2000] + "\n...[truncated]"
+
+        sections = []
+        if physics_out is not None:
+            sections.append(
+                "VERIFIED PHYSICS TOOL OUTPUT (computed deterministically by physics.py — "
+                "report these exact numbers and findings; do NOT recompute or contradict them):\n"
+                + json.dumps(physics_out, indent=2, ensure_ascii=False)
+            )
+        if standards_out is not None:
+            sections.append(
+                "VERIFIED STANDARDS TABLE (exact limits from ASTM/BS EN specifications — "
+                "report these exact limits verbatim; do NOT guess or confuse table columns):\n"
+                + json.dumps(standards_out, indent=2, ensure_ascii=False)
+            )
+        sections.append(f"REFERENCE EXCERPTS FROM KNOWLEDGE BASE (cite as [1], [2], ...):\n{rag_text}")
+        sections.append(f"USER QUESTION:\n{question}")
+
+        system_msg = (
+            "You are a senior cement plant chemist and process engineer. "
+            "Use the VERIFIED PHYSICS TOOL OUTPUT verbatim for all numerical moduli, Bogue phases, "
+            "raw-mix proportions, and Lab-QC verdicts whenever provided. "
+            "Use the VERIFIED STANDARDS TABLE verbatim for ASTM/BS EN limits whenever provided. "
+            "For plant diagnostics, test methods, and chemistry concepts, ground EVERY claim strictly in the "
+            "REFERENCE EXCERPTS, include all relevant quantitative thresholds, apparatus, parameters, and "
+            "mechanisms stated in the excerpts, and cite source indices inline like [1], [2]. "
+            "Never invent numbers, mechanisms, or standard limits not present in the excerpts."
+        )
+        user_content = "\n\n===\n\n".join(sections)
 
     answer = _ollama_chat(
         [
             {"role": "system", "content": system_msg},
-            {"role": "user", "content": "\n\n===\n\n".join(sections)},
+            {"role": "user", "content": user_content},
         ],
         model=model,
         base_url=base_url,
-        temperature=0.1,
+        temperature=0.0,
         num_predict=768,
         num_ctx=8192,
         timeout=timeout,

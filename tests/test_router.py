@@ -157,3 +157,22 @@ def test_eval_code_checks_pass_and_fail():
     assert check_bogue_c3a_and_c2s_formula("C2S = 2.867*21 - 0.7544*67.14 = 9.56%\nC3A = 2.650*5 - 1.692*3 = 8.17%")["pass"] is True
     assert check_bogue_c3a_and_c2s_formula("C3A = 1.692*5 - 1.379*3 = 4.32%")["pass"] is False
     assert check_bogue_c3a_and_c2s_formula("C2S = 2.867*21 = 60.21%")["pass"] is False
+
+
+def test_inline_excerpts_bypass_bm25_injection(monkeypatch):
+    import cement_router
+    from ask_rag import BM25Index
+
+    idx = BM25Index([{"source": "duda.pdf", "kind": "handbook", "search_text": "Gypsum dehydrates at 105 C.", "snippet": "Gypsum dehydrates at 105 C."}])
+    captured: dict = {}
+
+    def fake_chat(messages, **kwargs):
+        captured["messages"] = messages
+        return "Supported by [1]."
+
+    monkeypatch.setattr(cement_router, "_ollama_chat", fake_chat)
+    prompt = "EXCERPTS:\n[1] False set is reversible.\n[2] Flash set evolves heat.\n\nQUESTION: What is false set?"
+    res = cement_router.route_query(idx, prompt, model="cement-expert:v6")
+    assert res["sources"] == []
+    assert "REFERENCE EXCERPTS FROM KNOWLEDGE BASE" not in captured["messages"][1]["content"]
+    assert "ONLY using the numbered excerpts" in captured["messages"][0]["content"]
