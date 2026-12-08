@@ -41,6 +41,7 @@ ALL_MODELS = [
     ("v5_router", "router:cement-expert:v5"),
     ("v6_cement_8b", "cement-expert:v6"),
     ("v6_router", "router:cement-expert:v6"),
+    ("v6_qwen25_7b", "cement-expert:v6-qwen25"),
 ]
 MODELS = list(ALL_MODELS)
 _ACTIVE_KB_INDEX: BM25Index | None = None
@@ -64,7 +65,8 @@ def query_ollama(
     temperature: float = 0.0,
     num_predict: int = 512,
     num_ctx: int = 4096,
-    timeout: int = 300,
+    timeout: int = 600,
+    fmt: str | dict[str, Any] | None = None,
 ) -> tuple[str, float]:
     if model.startswith("router:"):
         from cement_router import route_query
@@ -94,6 +96,8 @@ def query_ollama(
             "num_ctx": num_ctx,
         },
     }
+    if fmt is not None:
+        payload["format"] = fmt
     if any(tok in model.lower() for tok in ("qwen3", ":v6", ":v3")):
         payload["think"] = False
     t0 = time.monotonic()
@@ -231,8 +235,8 @@ def run_suite1_kb_qa(val_path: Path, devin_model: str, cache_dir: Path) -> dict[
             "id": it["id"],
             "topic_type": it.get("topic_type"),
             "source": it.get("source"),
-            "question": it["messages"][1]["content"],
-            "reference": it["messages"][2]["content"],
+            "question": next(m["content"] for m in it["messages"] if m["role"] == "user"),
+            "reference": next(m["content"] for m in it["messages"] if m["role"] == "assistant"),
         }
         for it in items
     ]
@@ -243,7 +247,8 @@ def run_suite1_kb_qa(val_path: Path, devin_model: str, cache_dir: Path) -> dict[
             qid = it["id"]
             if qid in state["responses"][label]:
                 continue
-            reply, secs = query_ollama(model_tag, it["messages"][:2], num_predict=450)
+            prompt_msgs = [m for m in it["messages"] if m["role"] != "assistant"]
+            reply, secs = query_ollama(model_tag, prompt_msgs, num_predict=450)
             state["responses"][label][qid] = {
                 "reply": reply,
                 "latency_s": secs,
@@ -461,12 +466,12 @@ def run_suite3_tool_math(bench_path: Path, cache_dir: Path) -> dict[str, Any]:
 
     clinker_sys = (
         "Extract the oxide percentages from the user's request as JSON to call analyze_clinker(). "
-        "Do NOT do any arithmetic. Output ONLY valid JSON: "
+        "Do NOT do any arithmetic. Output ONLY compact single-line valid JSON (no markdown, no extra whitespace): "
         '{"cement": true/false, "oxides": {"SiO2": float, "Al2O3": float, "Fe2O3": float, "CaO": float, "MgO": float, "SO3": float, "Na2O": float, "K2O": float}}'
     )
     rawmix_sys = (
         "Extract the raw-mix problem parameters as JSON to call solve_rawmix(). "
-        "Do NOT solve the math yourself. Output ONLY valid JSON: "
+        "Do NOT solve the math yourself. Output ONLY compact single-line valid JSON (no markdown, no extra whitespace): "
         '{"cement_type": "OPC"|"SRC", "targets": {"LSF": float, "SM": float, "AM": float}, '
         '"hfo": {"heat": float, "calorific": float, "sulfur": float}, '
         '"materials": {"<MaterialName>": {"SiO2": float, "Al2O3": float, "Fe2O3": float, "CaO": float, "MgO": float, "SO3": float, "LOI": float, "H2O": float}}}'
@@ -481,7 +486,12 @@ def run_suite3_tool_math(bench_path: Path, cache_dir: Path) -> dict[str, Any]:
             cat = rec["category"]
             sys_p = clinker_sys if cat == "clinker_chemistry_calc" else rawmix_sys
             msgs = [{"role": "system", "content": sys_p}, rec["messages"][1]]
-            reply, secs = query_ollama(model_tag, msgs, num_predict=512)
+            reply, secs = query_ollama(
+                model_tag,
+                msgs,
+                num_predict=1024 if cat == "rawmix_solve" else 512,
+                fmt="json",
+            )
             parsed = extract_json_obj(reply)
             gt = rec["ground_truth"]
             tool_ok = False

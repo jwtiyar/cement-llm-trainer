@@ -72,7 +72,8 @@ def _ollama_chat(
     temperature: float = 0.1,
     num_predict: int = 1024,
     num_ctx: int = 8192,
-    timeout: int = 240,
+    timeout: int = 600,
+    fmt: str | dict[str, Any] | None = None,
 ) -> str:
     payload: dict[str, Any] = {
         "model": model,
@@ -85,6 +86,8 @@ def _ollama_chat(
             "num_ctx": num_ctx,
         },
     }
+    if fmt is not None:
+        payload["format"] = fmt
     if any(tok in model.lower() for tok in ("qwen3", ":v6", ":v3")):
         payload["think"] = False
     url = f"{base_url.rstrip('/')}/api/chat"
@@ -120,7 +123,7 @@ def run_physics_for_query(
     *,
     model: str = "cement-expert:v5",
     base_url: str = "http://127.0.0.1:11434",
-    timeout: int = 240,
+    timeout: int = 600,
 ) -> dict[str, Any] | None:
     """Run exact `physics.py` calculations when oxides, lab QC fields, or raw-mix inputs exist."""
     fields = extract_lab_fields(question)
@@ -158,7 +161,7 @@ def run_physics_for_query(
 
     if _is_rawmix_request(question):
         extract_prompt = (
-            "Extract ONLY a JSON object for `solve_rawmix` with keys:\n"
+            "Extract ONLY a compact single-line JSON object (no prose, no markdown) for `solve_rawmix` with keys:\n"
             '  "materials": {name: {"CaO":..,"SiO2":..,"Al2O3":..,"Fe2O3":..,"LOI":..}},\n'
             '  "targets": {"LSF":..,"SM":..,"AM":..}\n'
             f"Text:\n{question}"
@@ -168,9 +171,10 @@ def run_physics_for_query(
             model=model,
             base_url=base_url,
             temperature=0.0,
-            num_predict=512,
+            num_predict=1024,
             num_ctx=4096,
             timeout=timeout,
+            fmt="json",
         )
         m = re.search(r"\{.*\}", raw, re.S)
         if m:
@@ -266,20 +270,23 @@ def route_query(
     model: str = "cement-expert:v5",
     base_url: str = "http://127.0.0.1:11434",
     top_k: int = 5,
-    timeout: int = 240,
+    timeout: int = 600,
 ) -> dict[str, Any]:
     """Execute physics.py + verified standards lookup + BM25 RAG + cement-expert synthesis."""
     physics_out = run_physics_for_query(question, model=model, base_url=base_url, timeout=timeout)
     standards_out = lookup_standards_for_query(question)
     raw_hits = index.search(question, top_k=top_k * 2)
     filtered_hits = [h for h in raw_hits if h.get("source") not in _SYNTHETIC_RAG_SOURCES]
-    hits = (filtered_hits or raw_hits)[:top_k]
+    effective_top_k = min(top_k, 2) if physics_out is not None else top_k
+    hits = (filtered_hits or raw_hits)[:effective_top_k]
 
     context_blocks = [
         f"[{i}] Source: {h['source']} ({h['kind']})\n{h['snippet']}"
         for i, h in enumerate(hits, 1)
     ]
     rag_text = "\n\n---\n\n".join(context_blocks) if context_blocks else "(No matching excerpts found.)"
+    if physics_out is not None and len(rag_text) > 2000:
+        rag_text = rag_text[:2000] + "\n...[truncated]"
 
     sections = []
     if physics_out is not None:
@@ -315,7 +322,7 @@ def route_query(
         base_url=base_url,
         temperature=0.1,
         num_predict=768,
-        num_ctx=4096,
+        num_ctx=8192,
         timeout=timeout,
     )
 
