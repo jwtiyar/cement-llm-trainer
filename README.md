@@ -159,19 +159,44 @@ All `data/` files are gitignored (not included in the repo). To generate them fr
 
 ## 3. GPU Training & Ollama Deployment
 
-- **Notebook (Kaggle `GPU T4 x2` / Colab)**: `notebooks/train_colab_v5_qwen25_7b.ipynb` trains `unsloth/Qwen2.5-7B-Instruct-bnb-4bit` (`LORA_R = 32`, `LORA_ALPHA = 32`, `MAX_SEQ_LENGTH = 1536`, `SFT_EPOCHS = 3`, `RUN_CPT = False`, `use_gradient_checkpointing = True`) and exports `Qwen2.5-7B-Instruct.Q4_K_M.gguf` + `Modelfile`.
-- **CLI (RunPod / Modal / SSH GPU box)**:
+- **v6 Notebooks (Kaggle `GPU T4 x2` / Colab):**
+  - `Qwen3-8B` (primary `v6`): 2-stage **SFT → GRPO** with deterministic `physics.py` chemistry rewards, exported to `cement-expert-v6-qwen3-8b.Q4_K_M.gguf` + `Modelfile`.
+  - `Qwen2.5-7B` (`v6-qwen25` comparison): `notebooks/train_kaggle_v6_qwen25_7b.ipynb` / `notebooks/train_colab_v6_qwen25_7b.ipynb`.
+- **v5 Notebook:** `notebooks/train_colab_v5_qwen25_7b.ipynb` (`unsloth/Qwen2.5-7B-Instruct-bnb-4bit`, `LORA_R = 32`, `SFT_EPOCHS = 3`).
+- **CLI (RunPod / Modal / SSH GPU box):**
 
 ```bash
 pip install -r requirements-gpu.txt
-python scripts/train_qlora.py --stage sft --model unsloth/Qwen2.5-7B-Instruct-bnb-4bit --export-gguf q4_k_m
+python scripts/train_qlora.py --stage sft --model unsloth/Qwen3-8B-unsloth-bnb-4bit --export-gguf q4_k_m
 ```
 
 Register the exported GGUF locally in Ollama:
 
 ```bash
-ollama create cement-expert:v5 -f Modelfile
+ollama create cement-expert:v6 -f Modelfile
 ```
+
+## Changelog (`v4` → `v5` → `v6`)
+
+### `v6` (`Qwen3-8B`, `jwtiyar/cement-expert:v6`) — Latest
+- **Model & training upgrade:** Upgraded base model from `Qwen2.5-7B-Instruct` to **`Qwen3-8B`** using a **2-stage SFT → GRPO** pipeline on Kaggle `GPU T4 x2` with deterministic `physics.py` chemistry & format rewards.
+- **Lab-QC anomaly detection improved (`Suite 4`):** Accuracy rose from **`72.0%` (`F1 0.811`) in `v5` → `76.0%` (`F1 0.842`, `TPR 0.889`, `0` unclear) in `v6`** (+4.0 pts accuracy, +0.031 F1).
+- **Stability & adversarial safety improved (`Suite 5`):** Rose from **`6/8` in `v5` → `8/8` in `v6`** (`0` `<think>` leaks, `0` repetition loops, `3/3` JSON schema, `3/3` adversarial, `2/2` long-context).
+- **Tool-augmented math (`Suite 3`) & router upgrades:**
+  - Added `"think": false` guard for Ollama `0.40+` Qwen3 thinking parser in `cement_router.py`, `eval_model.py`, and `eval_comprehensive.py`.
+  - Added Ollama constrained JSON decoding (`"format": "json"`), `num_predict=1024`, and compact single-line JSON prompts for `rawmix_solve` — raising `v6` Suite 3 from `75%` → **`100%` valid JSON (`20/20`)**, `71.1%` → **`92.8%` exact field accuracy (`167/180`)**, and `13/20` → **`16/20` exact all-pass** (surpassing `v5`'s `15/20` exact all-pass).
+  - Capped RAG context to 2 hits (`<= 2000` chars) when `physics.py` output is present and increased `num_ctx=8192` in `cement_router.py`.
+- **Router KB Q&A (`v6_router`):** Achieved **`91.7%` strict binary pass (`22/24`)**, **`100%` chemical accuracy**, and **`100%` no-hallucination** on held-out textbook/standards Q&A.
+- **Eval pipeline hardening:** Converted Suite 1 & Suite 2 judges from 1–5 Likert scores to strict binary Pass/Fail, added `check_bogue_c3a_and_c2s_formula` to `scripts/eval_code_checks.py` (`23` passing unit tests), and benchmarked `v6-qwen25` (`Qwen2.5-7B`) side-by-side (`v6` Qwen3-8B won on Lab-QC `76%` vs `60%`, Tool-Math `92.8%` vs `82.2%`, and ASTM C150 standards).
+
+### `v5` (`Qwen2.5-7B-Instruct`, `jwtiyar/cement-expert:v5`)
+- Added targeted ASTM C150 / C595 / C1157 & BS EN 197-1 standards SFT pairs (`6,430` train / `715` val).
+- Introduced `scripts/cement_router.py` (`physics.py` + `STANDARDS_TABLE` + BM25 RAG) and Error Discovery UI.
+- Reached `96.1%` field accuracy (`15/20` exact) on Suite 3, `72.0%` (`F1 0.811`) on Suite 4, `4/4` RAG abstention, and `6/8` on Suite 5.
+
+### `v4` (`Qwen2.5-7B-Instruct`)
+- First 7B QLoRA model trained on clean textbook/standards corpus + deterministic `physics.py` synthetic data.
+- Reached `93.9%` (`13/20` exact) on Suite 3, `76.0%` (`F1 0.872`) on Suite 4, `3/4` RAG abstention, and `8/8` on Suite 5.
 
 ## 4. 5-Suite Benchmark Results
 
@@ -201,14 +226,14 @@ Run benchmarks and deterministic code checks:
 
 ```bash
 # Held-out benchmark (standalone or via cement_router.py):
-.venv/bin/python scripts/eval_model.py --model cement-expert:v5 --timeout 300
-.venv/bin/python scripts/eval_model.py --model cement-expert:v5 --router --timeout 300
+.venv/bin/python scripts/eval_model.py --model jwtiyar/cement-expert:v6 --timeout 300
+.venv/bin/python scripts/eval_model.py --model jwtiyar/cement-expert:v6 --router --timeout 300
 
 # Comprehensive 5-suite runner:
-.venv/bin/python scripts/eval_comprehensive.py --models v5_cement_7b,v5_router --suites 1,2
+.venv/bin/python scripts/eval_comprehensive.py --models v6_cement_8b,v6_router --suites 1,2,3,4,5
 ```
 
-Deterministic binary checks in `scripts/eval_code_checks.py` (`check_astm_c150_c3a`, `check_en_197_1_clinker`, `check_no_negative_bogue_on_valid`, `check_free_lime_direction`) enforce exact standards and physical consistency in CI (`tests/test_router.py`).
+Deterministic binary checks in `scripts/eval_code_checks.py` (`check_astm_c150_c3a`, `check_en_197_1_clinker`, `check_no_negative_bogue_on_valid`, `check_free_lime_direction`, `check_bogue_c3a_and_c2s_formula`) enforce exact standards and physical consistency in CI (`tests/test_router.py`).
 
 ## 5. Error Discovery & Failure-Mode Analysis
 
