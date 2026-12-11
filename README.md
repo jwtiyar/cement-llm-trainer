@@ -47,6 +47,37 @@ curl http://127.0.0.1:11434/api/chat -d '{
 
 *(Note: `scripts/cement_router.py`, `scripts/eval_model.py`, and `scripts/eval_comprehensive.py` all apply `"think": false`, `"format": "json"`, and `num_predict=1024` automatically.)*
 
+## Run the GGUF in Kaggle/Colab (`llama-cpp-python`)
+
+`messages` must be a **list of `{"role": ..., "content": ...}` dicts** — passing a plain string raises `UndefinedError: 'str object' has no attribute 'content'` (the auto-generated placeholder snippet on the Hub page is not a runnable example):
+
+```python
+# GPU notebook (Kaggle T4 / Colab): build llama-cpp-python with CUDA first
+!CMAKE_ARGS="-DGGML_CUDA=on" pip install -q llama-cpp-python
+
+from llama_cpp import Llama
+
+llm = Llama.from_pretrained(
+    repo_id="jwtiyar/cement-expert-v7-gguf",
+    filename="cement-expert-v7-qwen3-8b.Q4_K_M.gguf",
+    n_ctx=8192,
+    n_gpu_layers=-1,  # offload all layers to GPU (CPU-only installs also run, just slower)
+    verbose=False,
+)
+
+out = llm.create_chat_completion(
+    messages=[
+        {"role": "system", "content": "You are Cement Expert, a specialized AI assistant for cement chemistry, clinker manufacturing, kiln operations, grinding, standards (ASTM/EN), and laboratory quality control."},
+        {"role": "user", "content": "What is the maximum C3A content for Type V cement according to ASTM C150?"},
+    ],
+    temperature=0.2,
+    max_tokens=512,
+)
+print(out["choices"][0]["message"]["content"])
+```
+
+*Notes:* with the GGUF's embedded Qwen3 chat template a reply may open with a `<think> ... </think>` reasoning block — take the text after `</think>` (Ollama's `Modelfile` disables thinking automatically). For structured `physics.py`-style JSON extraction, add `response_format={"type": "json_object"}`.
+
 ## Why This Project Exists (and Why Plant CSVs Are Excluded)
 
 Historical plant spreadsheets (`ALL_CEMENT_DATA.csv` and `latest_daily_results.txt`) contain real-world laboratory measurement drift, flat-banded 28-day entries, and instrument contradictions (such as high Blaine paired with coarse 80 µm sieve residue and low strength). Training an LLM directly on those logs would bake faulty physics into the model weights.
