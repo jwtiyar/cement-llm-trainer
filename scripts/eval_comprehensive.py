@@ -42,6 +42,8 @@ ALL_MODELS = [
     ("v6_cement_8b", "cement-expert:v6"),
     ("v6_router", "router:cement-expert:v6"),
     ("v6_qwen25_7b", "cement-expert:v6-qwen25"),
+    ("v7_cement_8b", "cement-expert:v7"),
+    ("v7_router", "router:cement-expert:v7"),
 ]
 MODELS = list(ALL_MODELS)
 _ACTIVE_KB_INDEX: BM25Index | None = None
@@ -98,7 +100,7 @@ def query_ollama(
     }
     if fmt is not None:
         payload["format"] = fmt
-    if any(tok in model.lower() for tok in ("qwen3", ":v6", ":v3")):
+    if any(tok in model.lower() for tok in ("qwen3", ":v7", ":v6", ":v3")):
         payload["think"] = False
     t0 = time.monotonic()
     try:

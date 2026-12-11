@@ -88,7 +88,7 @@ def _ollama_chat(
     }
     if fmt is not None:
         payload["format"] = fmt
-    if any(tok in model.lower() for tok in ("qwen3", ":v6", ":v3")):
+    if any(tok in model.lower() for tok in ("qwen3", ":v7", ":v6", ":v3")):
         payload["think"] = False
     url = f"{base_url.rstrip('/')}/api/chat"
     try:

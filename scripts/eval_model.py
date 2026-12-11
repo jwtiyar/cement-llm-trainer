@@ -38,7 +38,7 @@ def query_ollama(
             "num_predict": num_predict,
         },
     }
-    if any(tok in model.lower() for tok in ("qwen3", ":v6", ":v3")):
+    if any(tok in model.lower() for tok in ("qwen3", ":v7", ":v6", ":v3")):
         payload["think"] = False
     try:
         req = urllib.request.Request(
